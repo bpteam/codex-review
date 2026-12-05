@@ -116,6 +116,8 @@ cat > "$tmp/bin/opencode" <<'OC'
 printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
 prev=""; for a in "$@"; do [[ $prev == -f ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
 echo 'Error: inotify noise'
+for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
+[[ -f $FAKE/oc.err.$m ]] && { jq -nc --arg e "$(cat "$FAKE/oc.err.$m")" '{type:"error",error:{data:{message:$e}}}'; exit 0; }
 if [[ -f $FAKE/oc.err ]]; then jq -nc --arg m "$(cat "$FAKE/oc.err")" '{type:"error",error:{name:"APIError",data:{message:$m}}}'; exit 0; fi
 jq -nc '{type:"text",part:{text:"thinking"}}'
 f='```'
@@ -138,9 +140,15 @@ echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","t
 "$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
 grep -q 'You have no shell' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?
 echo "balance is empty" > "$FAKE/oc.err"
-"$review" "$tmp/out/o2.md" > "$tmp/o2.log" 2>&1; check "opencode API error exits 3" 3 $?
-grep -q "opencode: balance is empty" "$tmp/o2.log"; check "opencode error named" 0 $?
+"$review" "$tmp/out/o2.md" > "$tmp/o2.log" 2>&1; check "every opencode model failing exits 3" 3 $?
+grep -q "opencode/big-pickle failed (exit 0, balance is empty)" "$tmp/o2.log"; check "opencode error named per model" 0 $?
 rm -f "$FAKE/oc.err"
+# Fallback: the first model errors, the second answers; the heading names the second.
+echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
+echo "rate limited" > "$FAKE/oc.err.a"
+CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o5.md" > "$tmp/o5.log" 2>&1; check "fallback model answers" 0 $?
+head -1 "$tmp/out/o5.md" | grep -q "^### Codex review (p/b, default)"; check "heading names the model that answered" 0 $?
+grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model named" 0 $?
 CODEX_REVIEW_ENGINE=nope "$review" "$tmp/out/o3.md" > /dev/null 2>&1; check "unknown engine exits 3" 3 $?
 unset CODEX_REVIEW_ENGINE OPENCODE_BIN
 

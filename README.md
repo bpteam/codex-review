@@ -37,7 +37,9 @@ in its `AGENTS.md`.
 On the owner's machine: the Codex CLI (shipped with the ChatGPT desktop app at `/usr/lib/chatgpt/resources/codex`,
 logged in under `~/.codex`; `CODEX_BIN` overrides), `gh` logged in to the repository's account, `git`, `jq`.
 Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode` (any `provider/model` it knows,
-default `opencode/deepseek-v4.1-flash-free`; `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
+or a comma list tried in order, the next one when a model fails (limits, empty balance, timeout, no valid JSON);
+default `opencode/deepseek-v4.1-flash-free`, then `seaglass-alpha-free`, `big-pickle`, `tidepool-alpha-free`,
+`mimo-v2.6-flash-free`; the timeout is per model; `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
 the script gives it an agent with no shell (only read/grep/glob/list: `git` writes files with `--output`),
 attaches the diff it made, puts the schema in the prompt and cuts the
 JSON out of the answer and checks it field by field. The review heading stays `### Codex review (<model>, <effort>)`, so the hook and the loop work

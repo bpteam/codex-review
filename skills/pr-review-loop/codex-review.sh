@@ -7,8 +7,10 @@
 # Env: CODEX_REVIEW_ENGINE: codex (default) or opencode.
 #      codex: CODEX_BIN (default: the CLI shipped with the ChatGPT desktop app, else `codex` on PATH),
 #        CODEX_REVIEW_MODEL (default gpt-6-luna), CODEX_REVIEW_EFFORT (default high).
-#      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, default
-#        opencode/deepseek-v4.1-flash-free), CODEX_REVIEW_EFFORT (passed as --variant when set).
+#      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, or a comma list
+#        tried in order, the next on any failure; default DeepSeek v4.1 flash free, then seaglass-alpha-free,
+#        big-pickle, tidepool-alpha-free, mimo-v2.6-flash-free), CODEX_REVIEW_EFFORT (--variant when set).
+#        CODEX_REVIEW_TIMEOUT is per model.
 #      Both:
 #      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
 set -euo pipefail
@@ -29,7 +31,7 @@ case $engine in
   opencode)
     bin=${OPENCODE_BIN:-$(command -v opencode)} || fail "opencode not found; set OPENCODE_BIN"
     [[ -x $bin ]] || fail "opencode not found; set OPENCODE_BIN"
-    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free}
+    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free,opencode/seaglass-alpha-free,opencode/big-pickle,opencode/tidepool-alpha-free,opencode/mimo-v2.6-flash-free}
     effort=${CODEX_REVIEW_EFFORT:-default} ;;
   *) fail "CODEX_REVIEW_ENGINE must be codex or opencode, not $engine" ;;
 esac
@@ -93,6 +95,16 @@ JSON matching the schema. verdict: needs-attention if any finding is worth block
 Before answering, check each finding: tied to a file and lines, plausible in a real scenario, actionable.
 </output>"
 
+# The schema by hand (opencode does not enforce it): every field present, typed, nothing extra.
+valid_review() { jq -e '(keys == ["findings", "summary", "verdict"]) and (.verdict | IN("approve", "needs-attention"))
+  and (.summary | type == "string" and length > 0) and (.findings | type == "array")
+  and all(.findings[]; type == "object"
+    and (keys == ["confidence", "failure", "file", "line_end", "line_start", "priority", "recommendation", "title"])
+    and (.priority | IN("P0", "P1", "P2"))
+    and all(.title, .file, .failure, .recommendation; type == "string" and length > 0)
+    and all(.line_start, .line_end; type == "number" and . >= 1 and floor == .)
+    and (.confidence | type == "number" and . >= 0 and . <= 1))' "$1" > /dev/null 2>&1; }
+
 mkdir -p "$(dirname "$out")" || fail "cannot create $(dirname "$out")"
 json="$out.json"
 log="$out.log"
@@ -111,36 +123,34 @@ else
   diff="$out.diff"
   git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
-  if ! OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$model" "${variant[@]}" \
+  # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
+  IFS=, read -ra models <<< "$model"
+  model=""
+  for m in "${models[@]}"; do
+    rm -f "$json"
+    rc=0
+    OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$m" "${variant[@]}" \
       --format json -f "$diff" -- "$prompt
 
 You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools.
 Answer with one JSON object and nothing else, valid against this JSON Schema:
-$(cat "$schema")" > "$log" 2>&1 < /dev/null; then
-    tail -5 "$log" >&2
-    fail "opencode run failed or ran over ${limit}s, see $log"
-  fi
-  grep '^{' "$log" | jq -r 'select(.type == "error") | .error.data.message // .error.name' | head -1 \
-    | { read -r e && fail "opencode: $e" || true; }
-  # The last text the model wrote, from its first { to its last } (drops ```json fences and prose around it).
-  grep '^{' "$log" | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' \
-    | sed -n '/{/,$p' | tac | sed -n '/}/,$p' | tac | sed '1s/^[^{]*//; $s/}[^}]*$/}/' > "$json"
+$(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
+    err=$(grep '^{' "$log" | jq -r 'select(.type == "error") | .error.data.message // .error.name' 2>/dev/null | head -1 || true)
+    # The last text the model wrote, from its first { to its last } (drops ```json fences and prose around it).
+    grep '^{' "$log" | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' 2>/dev/null \
+      | sed -n '/{/,$p' | tac | sed -n '/}/,$p' | tac | sed '1s/^[^{]*//; $s/}[^}]*$/}/' > "$json" || true
+    if [[ $rc -eq 0 && -z $err ]] && valid_review "$json"; then model=$m; break; fi
+    cp "$log" "$log.$(echo "$m" | tr / _)"
+    echo "codex-review: $m failed (exit $rc, ${err:-no valid review JSON}), log $log.$(echo "$m" | tr / _); next model" >&2
+  done
+  [[ -n $model ]] || fail "every model failed: ${models[*]}; logs $log.*"
 fi
 # The reviewer only reads: a changed tree means it did not, and the review is not of the pushed head.
 [[ -z $(git status --porcelain) ]] || fail "the tree changed during the review; check git status, reset, review again"
 # The verdict belongs to $sha only: a push during the review makes it stale.
 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || fail "git fetch origin $branch failed after the review"
 [[ $(git rev-parse "origin/$branch") == "$full_sha" ]] || fail "origin/$branch moved during the review; review the new head"
-# The schema by hand (opencode does not enforce it): every field present, typed, nothing extra.
-jq -e '(keys == ["findings", "summary", "verdict"]) and (.verdict | IN("approve", "needs-attention"))
-  and (.summary | type == "string" and length > 0) and (.findings | type == "array")
-  and all(.findings[]; type == "object"
-    and (keys == ["confidence", "failure", "file", "line_end", "line_start", "priority", "recommendation", "title"])
-    and (.priority | IN("P0", "P1", "P2"))
-    and all(.title, .file, .failure, .recommendation; type == "string" and length > 0)
-    and all(.line_start, .line_end; type == "number" and . >= 1 and floor == .)
-    and (.confidence | type == "number" and . >= 0 and . <= 1))' "$json" > /dev/null 2>&1 \
-  || fail "answer is not valid review JSON, see $json"
+[[ $engine == opencode ]] || valid_review "$json" || fail "answer is not valid review JSON, see $json"
 # approve means nothing left to answer: an approve that still lists findings counts as needs-attention.
 jq 'if (.findings | length) > 0 then .verdict = "needs-attention" else . end' "$json" > "$json.tmp" && mv "$json.tmp" "$json" \
   || fail "cannot normalise $json"
