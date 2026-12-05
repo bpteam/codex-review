@@ -4,8 +4,12 @@
 #   Writes <output file> (Markdown, ready to post on the PR: heading, verdict, findings) and <output file>.json
 #   (the raw answer, schema review-output.schema.json next to this script). Prints "verdict: approve" or
 #   "verdict: needs-attention". Exit 3 names the failed step.
-# Env: CODEX_BIN (default: the CLI shipped with the ChatGPT desktop app, else `codex` on PATH),
-#      CODEX_REVIEW_MODEL (default gpt-6-luna), CODEX_REVIEW_EFFORT (default high),
+# Env: CODEX_REVIEW_ENGINE: codex (default) or opencode.
+#      codex: CODEX_BIN (default: the CLI shipped with the ChatGPT desktop app, else `codex` on PATH),
+#        CODEX_REVIEW_MODEL (default gpt-6-luna), CODEX_REVIEW_EFFORT (default high).
+#      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, default
+#        opencode/deepseek-v4.1-flash-free), CODEX_REVIEW_EFFORT (passed as --variant when set).
+#      Both:
 #      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
 set -euo pipefail
 
@@ -15,12 +19,22 @@ out=${1:?usage: codex-review.sh <output file>}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 schema="$here/review-output.schema.json"
 [[ -f $schema ]] || fail "schema $schema missing"
-bin=${CODEX_BIN:-/usr/lib/chatgpt/resources/codex}
-[[ -x $bin ]] || bin=$(command -v codex) || fail "Codex CLI not found; set CODEX_BIN"
+engine=${CODEX_REVIEW_ENGINE:-codex}
+case $engine in
+  codex)
+    bin=${CODEX_BIN:-/usr/lib/chatgpt/resources/codex}
+    [[ -x $bin ]] || bin=$(command -v codex) || fail "Codex CLI not found; set CODEX_BIN"
+    model=${CODEX_REVIEW_MODEL:-gpt-6-luna}
+    effort=${CODEX_REVIEW_EFFORT:-high} ;;
+  opencode)
+    bin=${OPENCODE_BIN:-$(command -v opencode)} || fail "opencode not found; set OPENCODE_BIN"
+    [[ -x $bin ]] || fail "opencode not found; set OPENCODE_BIN"
+    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free}
+    effort=${CODEX_REVIEW_EFFORT:-default} ;;
+  *) fail "CODEX_REVIEW_ENGINE must be codex or opencode, not $engine" ;;
+esac
 command -v jq > /dev/null || fail "jq not found"
 command -v gh > /dev/null || fail "gh not found"
-model=${CODEX_REVIEW_MODEL:-gpt-6-luna}
-effort=${CODEX_REVIEW_EFFORT:-high}
 limit=${CODEX_REVIEW_TIMEOUT:-900}
 
 # Base: the PR's own base branch, so the diff is exactly what the PR merges; no PR: origin's default branch.
@@ -83,11 +97,34 @@ mkdir -p "$(dirname "$out")" || fail "cannot create $(dirname "$out")"
 json="$out.json"
 log="$out.log"
 rm -f "$json"
-if ! timeout "$limit" "$bin" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only \
-    --output-schema "$schema" -o "$json" "$prompt" > "$log" 2>&1 < /dev/null; then
-  tail -5 "$log" >&2
-  fail "codex exec failed or ran over ${limit}s, see $log"
+if [[ $engine == codex ]]; then
+  if ! timeout "$limit" "$bin" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -s read-only \
+      --output-schema "$schema" -o "$json" "$prompt" > "$log" 2>&1 < /dev/null; then
+    tail -5 "$log" >&2
+    fail "codex exec failed or ran over ${limit}s, see $log"
+  fi
+else
+  # opencode has no read-only sandbox and no output schema: a review agent that may only read (every tool denied
+  # but reading and read-only git), and the schema in the prompt; the JSON is cut out of the answer below.
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow",
+    "bash":{"*":"deny","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","git blame*":"allow"}}}}}'
+  variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
+  if ! OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$model" "${variant[@]}" \
+      --format json "$prompt
+
+Answer with one JSON object and nothing else, valid against this JSON Schema:
+$(cat "$schema")" > "$log" 2>&1 < /dev/null; then
+    tail -5 "$log" >&2
+    fail "opencode run failed or ran over ${limit}s, see $log"
+  fi
+  grep '^{' "$log" | jq -r 'select(.type == "error") | .error.data.message // .error.name' | head -1 \
+    | { read -r e && fail "opencode: $e" || true; }
+  # The last text the model wrote, from its first { to its last } (drops ```json fences and prose around it).
+  grep '^{' "$log" | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' \
+    | sed -n '/{/,$p' | tac | sed -n '/}/,$p' | tac | sed '1s/^[^{]*//; $s/}[^}]*$/}/' > "$json"
 fi
+# The reviewer only reads: a changed tree means it did not, and the review is not of the pushed head.
+[[ -z $(git status --porcelain) ]] || fail "the tree changed during the review; check git status, reset, review again"
 # The verdict belongs to $sha only: a push during the review makes it stale.
 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || fail "git fetch origin $branch failed after the review"
 [[ $(git rev-parse "origin/$branch") == "$full_sha" ]] || fail "origin/$branch moved during the review; review the new head"

@@ -36,7 +36,12 @@ in its `AGENTS.md`.
 
 On the owner's machine: the Codex CLI (shipped with the ChatGPT desktop app at `/usr/lib/chatgpt/resources/codex`,
 logged in under `~/.codex`; `CODEX_BIN` overrides), `gh` logged in to the repository's account, `git`, `jq`.
-Knobs: `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT`, `CODEX_REVIEW_BASE`, `CODEX_REVIEW_TIMEOUT` (header of the script).
+Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode` (any `provider/model` it knows,
+default `opencode/deepseek-v4.1-flash-free`; `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
+the script gives it an agent that may only read and run read-only `git`, puts the schema in the prompt and cuts the
+JSON out of the answer. The review heading stays `### Codex review (<model>, <effort>)`, so the hook and the loop work
+unchanged. Set the engine for every session in `~/.claude/settings.json`, `"env": {"CODEX_REVIEW_ENGINE": "opencode"}`.
+Knobs: `CODEX_REVIEW_ENGINE`, `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT`, `CODEX_REVIEW_BASE`, `CODEX_REVIEW_TIMEOUT` (header of the script).
 
 ## Install
 

@@ -108,6 +108,36 @@ line=$("$review" "$tmp/out/r2.md" 2>&1 | tail -1)
 check "approve with findings is needs-attention" "verdict: needs-attention" "${line%% (*}"
 echo x > dirty
 "$review" "$tmp/out/r3.md" > /dev/null 2>&1; check "dirty tree exits 3" 3 $?
+rm -f dirty
+
+# opencode engine: JSON events on stdout, the answer is the last text part, fenced and with prose around it.
+cat > "$tmp/bin/opencode" <<'OC'
+#!/usr/bin/env bash
+printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
+echo 'Error: inotify noise'
+if [[ -f $FAKE/oc.err ]]; then jq -nc --arg m "$(cat "$FAKE/oc.err")" '{type:"error",error:{name:"APIError",data:{message:$m}}}'; exit 0; fi
+jq -nc '{type:"text",part:{text:"thinking"}}'
+f='```'
+jq -nc --arg t "Here it is:
+${f}json
+$(cat "$FAKE/answer.json")
+$f
+done" '{type:"text",part:{text:$t}}'
+OC
+chmod +x "$tmp/bin/opencode"
+export CODEX_REVIEW_ENGINE=opencode OPENCODE_BIN="$tmp/bin/opencode"
+short=$(git rev-parse --short HEAD)
+echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
+line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
+check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free/default on $short, 0 findings): $tmp/out/o.md" "$line"
+grep -q '"verdict"' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
+head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free, default) of $short$"; check "opencode header" 0 $?
+echo "balance is empty" > "$FAKE/oc.err"
+"$review" "$tmp/out/o2.md" > "$tmp/o2.log" 2>&1; check "opencode API error exits 3" 3 $?
+grep -q "opencode: balance is empty" "$tmp/o2.log"; check "opencode error named" 0 $?
+rm -f "$FAKE/oc.err"
+CODEX_REVIEW_ENGINE=nope "$review" "$tmp/out/o3.md" > /dev/null 2>&1; check "unknown engine exits 3" 3 $?
+unset CODEX_REVIEW_ENGINE OPENCODE_BIN
 
 echo "$pass passed, $failed failed"
 [[ $failed -eq 0 ]]
