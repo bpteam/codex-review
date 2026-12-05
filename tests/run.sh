@@ -117,8 +117,8 @@ cat > "$tmp/bin/opencode" <<'OC'
 printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE/oc-config.json"
 args=("$@"); printf '%s ' "${args[@]:0:${#args[@]}-1}" | sed 's/ -/\n-/g' > "$FAKE/args.txt"
-prev=""; for a in "$@"; do [[ $prev == -f ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
-echo 'Error: inotify noise'
+prev=""; for a in "$@"; do [[ $prev == -f && $a == *.diff ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
+echo 'Error: inotify noise'; echo '{not json'
 for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
 [[ -f $FAKE/oc.err.$m ]] && { jq -nc --arg e "$(cat "$FAKE/oc.err.$m")" '{type:"error",error:{data:{message:$e}}}'; exit 0; }
 if [[ -f $FAKE/oc.err ]]; then jq -nc --arg m "$(cat "$FAKE/oc.err")" '{type:"error",error:{name:"APIError",data:{message:$m}}}'; exit 0; fi
@@ -135,13 +135,14 @@ export CODEX_REVIEW_ENGINE=opencode OPENCODE_BIN="$tmp/bin/opencode"
 short=$(git rev-parse --short HEAD)
 echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
 line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
-check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free#high/default on $short, 0 findings): $tmp/out/o.md" "$line"
+check "opencode approve" "verdict: approve (opencode/seaglass-alpha-free/medium on $short, 0 findings): $tmp/out/o.md" "$line"
 grep -q 'additionalProperties' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
-jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .read["*.git/*"] == "deny" and .read["*.key"] == "deny" and .glob == "allow" and .list == "allow"
-  and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list")] == [])' "$FAKE/oc-config.json" > /dev/null
+jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .read["*.git/*"] == "deny" and .read["*.key"] == "deny" and .glob == "allow" and .list == "allow" and .external_directory == "deny"
+  and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list" and . != "external_directory")] == [])' "$FAKE/oc-config.json" > /dev/null
 check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
+grep -q -- '-f b' "$FAKE/args.txt"; check "opencode gets the changed files attached" 0 $?
 grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
-head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free#high, default) of $short$"; check "opencode header" 0 $?
+head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/seaglass-alpha-free, medium) of $short$"; check "opencode header" 0 $?
 echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
 "$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
 grep -q 'You have no shell' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?

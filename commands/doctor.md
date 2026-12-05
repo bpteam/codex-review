@@ -7,8 +7,8 @@ allowed-tools: ["Bash(command -v:*)", "Bash(gh auth status:*)", "Bash(jq:*)", "B
 Check and report each line as OK or the fix. Read only.
 
 Engine: `CODEX_REVIEW_ENGINE` (default `codex`). With `opencode`, lines 1-2 become: `${OPENCODE_BIN:-opencode}`
-executable, its `--version`; model `${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free}` listed by
-`opencode models`; its provider has credentials in `opencode auth list`.
+executable, its `--version`; each entry of `CODEX_REVIEW_MODEL` (comma list; default in the script header), without
+its `#variant`, listed by `opencode models`; its provider has credentials in `opencode auth list`.
 
 1. Codex CLI: `${CODEX_BIN:-/usr/lib/chatgpt/resources/codex}` executable (else `codex` on PATH), its `--version`.
 2. Logged in: `~/.codex/auth.json` exists. Model `${CODEX_REVIEW_MODEL:-gpt-6-luna}` is listed in

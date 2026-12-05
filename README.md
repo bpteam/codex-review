@@ -36,16 +36,22 @@ in its `AGENTS.md`.
 
 On the owner's machine: the Codex CLI (shipped with the ChatGPT desktop app at `/usr/lib/chatgpt/resources/codex`,
 logged in under `~/.codex`; `CODEX_BIN` overrides), `gh` logged in to the repository's account, `git`, `jq`.
-Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode` (any `provider/model` it knows,
-or a comma list tried in order, the next one when a model fails (limits, empty balance, timeout, no valid JSON);
-default `opencode/deepseek-v4.1-flash-free`, then `seaglass-alpha-free`, `big-pickle`, `tidepool-alpha-free`,
-`mimo-v2.6-flash-free`; `CODEX_REVIEW_TIMEOUT` caps the whole review (1800 s for opencode), `CODEX_REVIEW_MODEL_TIMEOUT` one model (600 s); an entry may carry its variant, `provider/model#variant` (DeepSeek runs `#high`); `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
-the script gives it an agent with no shell (only read/glob/list: `git` writes files with `--output`, grep prints lines of ignored env files) and no read of
-`.env*`, `.git/`, keys, `.npmrc`/`.netrc`/`.pypirc` or `credentials*` (a free model's provider may keep what it reads),
-attaches the diff it made, puts the schema in the prompt and cuts the
-JSON out of the answer and checks it field by field. The review heading stays `### Codex review (<model>, <effort>)`, so the hook and the loop work
-unchanged. Set the engine for every session in `~/.claude/settings.json`, `"env": {"CODEX_REVIEW_ENGINE": "opencode"}`.
-Knobs: `CODEX_REVIEW_ENGINE`, `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT`, `CODEX_REVIEW_BASE`, `CODEX_REVIEW_TIMEOUT` (header of the script).
+Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode`. `CODEX_REVIEW_MODEL` is a
+`provider/model[#variant]` or a comma list of them tried in order, the next one when a model fails (limits, empty
+balance, timeout, no valid JSON). Default, strongest free models first: `opencode/seaglass-alpha-free#medium`,
+`opencode/tidepool-alpha-free#medium`, `opencode/deepseek-v4.1-flash-free#low`, `opencode/nemotron-3.5-super-vl-free#medium`,
+`opencode/big-pickle`, `opencode/mimo-v2.6-flash-free`. `CODEX_REVIEW_TIMEOUT` caps the whole review (1800 s for
+opencode), `CODEX_REVIEW_MODEL_TIMEOUT` one model (600 s); `OPENCODE_BIN` overrides the binary.
+
+opencode has no sandbox or output schema of its own. The script gives it an agent with no shell (only read/glob/list:
+`git` writes files with `--output`, grep prints lines of ignored env files), no read outside the repo and none of
+`.env*`, `.git`, keys, `.ssh`/`.aws`, `.npmrc`/`.netrc`/`.pypirc`, `credentials*` or service-account files (a free
+model's provider may keep what it reads); it attaches the diff and the changed files whole (a free model on a slow
+endpoint loses minutes on every extra read), puts the schema in the prompt, cuts the JSON out of the answer and checks
+it field by field. The heading stays `### Codex review (<model>, <variant>)`, so the hook and the loop work unchanged.
+Set the engine for every session in `~/.claude/settings.json`, `"env": {"CODEX_REVIEW_ENGINE": "opencode"}`.
+Knobs: `CODEX_REVIEW_ENGINE`, `CODEX_REVIEW_MODEL`, `CODEX_REVIEW_EFFORT`, `CODEX_REVIEW_BASE`, `CODEX_REVIEW_TIMEOUT`,
+`CODEX_REVIEW_MODEL_TIMEOUT` (header of the script).
 
 ## Install
 

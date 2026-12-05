@@ -7,12 +7,13 @@
 # Env: CODEX_REVIEW_ENGINE: codex (default) or opencode.
 #      codex: CODEX_BIN (default: the CLI shipped with the ChatGPT desktop app, else `codex` on PATH),
 #        CODEX_REVIEW_MODEL (default gpt-6-luna), CODEX_REVIEW_EFFORT (default high).
-#      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, or a comma list
-#        tried in order, the next on any failure; default DeepSeek v4.1 flash free, then seaglass-alpha-free,
-#        big-pickle, tidepool-alpha-free, mimo-v2.6-flash-free), CODEX_REVIEW_EFFORT (--variant when set).
-#        An entry may name its variant: provider/model#variant (DeepSeek runs #high: at its default it can spend
-#        the whole 32k output budget on reasoning and answer nothing). CODEX_REVIEW_TIMEOUT caps the whole review
-#        (default 1800s for opencode), CODEX_REVIEW_MODEL_TIMEOUT one model (default 600s).
+#      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model[#variant], or a comma
+#        list tried in order, the next on any failure). Default, strongest free models first: seaglass-alpha-free#medium,
+#        tidepool-alpha-free#medium, deepseek-v4.1-flash-free#low (higher, it can spend its whole 32k output on reasoning
+#        and answer nothing), nemotron-3.5-super-vl-free#medium, big-pickle, mimo-v2.6-flash-free (all opencode/).
+#        CODEX_REVIEW_EFFORT: --variant for entries without one. CODEX_REVIEW_TIMEOUT caps the whole review
+#        (default 1800s for opencode), CODEX_REVIEW_MODEL_TIMEOUT one model (default 600s). The heading names the
+#        model and variant that answered.
 #      Both:
 #      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
 set -euo pipefail
@@ -33,7 +34,7 @@ case $engine in
   opencode)
     bin=${OPENCODE_BIN:-$(command -v opencode)} || fail "opencode not found; set OPENCODE_BIN"
     [[ -x $bin ]] || fail "opencode not found; set OPENCODE_BIN"
-    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free#high,opencode/seaglass-alpha-free,opencode/big-pickle,opencode/tidepool-alpha-free,opencode/mimo-v2.6-flash-free}
+    model=${CODEX_REVIEW_MODEL:-opencode/seaglass-alpha-free#medium,opencode/tidepool-alpha-free#medium,opencode/deepseek-v4.1-flash-free#low,opencode/nemotron-3.5-super-vl-free#medium,opencode/big-pickle,opencode/mimo-v2.6-flash-free}
     effort=${CODEX_REVIEW_EFFORT:-default} ;;
   *) fail "CODEX_REVIEW_ENGINE must be codex or opencode, not $engine" ;;
 esac
@@ -124,9 +125,17 @@ else
   # files with --output), no grep (it prints matching lines of ignored env files), no read of env and credential files (.env*, .git/, keys,
   # .npmrc/.netrc/.pypirc, credentials*; the model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
   # the JSON cut out of the answer below, then checked field by field.
-  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny","*.git/*":"deny","*.key":"deny","*.pem":"deny","*.p12":"deny","*.pfx":"deny","*id_rsa*":"deny","*id_ed25519*":"deny","*id_ecdsa*":"deny","*.npmrc":"deny","*.netrc":"deny","*.pypirc":"deny","*credentials*":"deny","*.kdbx":"deny"},"glob":"allow","list":"allow"}}}}'
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny","*.git/*":"deny","*.key":"deny","*.pem":"deny","*.p12":"deny","*.pfx":"deny","*id_rsa*":"deny","*id_ed25519*":"deny","*id_ecdsa*":"deny","*.npmrc":"deny","*.netrc":"deny","*.pypirc":"deny","*credentials*":"deny","*.kdbx":"deny","*id_dsa*":"deny","*.ppk":"deny","*.jks":"deny","*.keystore":"deny","*.ssh/*":"deny","*.aws/*":"deny","*.docker/config.json":"deny","*service-account*":"deny","*.git":"deny"},"external_directory":"deny","glob":"allow","list":"allow"}}}}'
   diff="$out.diff"
   git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
+  # The changed files whole, attached: a free model on a slow endpoint re-thinks everything it has read before each
+  # tool call, so every read it does not need saves minutes. Files the read rules close stay out.
+  attach=(-f "$diff")
+  while IFS= read -r f; do
+    [[ -f $f ]] || continue
+    case $f in *.env*|*.git/*|*.key|*.pem|*.p12|*.pfx|*id_rsa*|*id_dsa*|*id_ed25519*|*id_ecdsa*|*.npmrc|*.netrc|*.pypirc|*credentials*|*.kdbx|*.ppk|*.jks|*.keystore|*service-account*) continue ;; esac
+    attach+=(-f "$f")
+  done < <(git diff --name-only --diff-filter=d "origin/$base...HEAD")
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"
@@ -142,17 +151,20 @@ else
     rm -f "$json"
     rc=0
     OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "${m%%#*}" "${mv[@]}" \
-      --format json -f "$diff" -- "$prompt
+      --format json "${attach[@]}" -- "$prompt
 
-You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools
-(read, glob, list; env files are closed to you).
+You have no shell. Attached: git diff origin/$base...HEAD and every changed file whole. Read other files only
+when a finding needs them (callers, docs the diff names), a handful at most; env and credential files are closed
+to you. Do not re-read what is attached. Answer as soon as you have checked your findings.
 Answer with one JSON object and nothing else, valid against this JSON Schema:
 $(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
-    err=$(grep '^{' "$log" | jq -r 'select(.type == "error") | .error.data.message // .error.name' 2>/dev/null | head -1 || true)
+    err=$(grep '^{' "$log" | jq -R 'fromjson? // empty' 2>/dev/null | jq -r 'select(.type == "error") | .error.data.message // .error.name' 2>/dev/null | head -1 || true)
     # The last text the model wrote, from its first { to its last } (drops ```json fences and prose around it).
-    grep '^{' "$log" | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' 2>/dev/null \
+    grep '^{' "$log" | jq -R 'fromjson? // empty' 2>/dev/null | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' 2>/dev/null \
       | sed -n '/{/,$p' | tac | sed -n '/}/,$p' | tac | sed '1s/^[^{]*//; $s/}[^}]*$/}/' > "$json" || true
-    if [[ $rc -eq 0 && -z $err ]] && valid_review "$json"; then model=$m; break; fi
+    if [[ $rc -eq 0 && -z $err ]] && valid_review "$json"; then
+      model=${m%%#*}; [[ ${#mv[@]} -gt 0 ]] && effort=${mv[1]}; break
+    fi
     cp "$log" "$log.$(echo "$m" | tr / _)"
     echo "codex-review: $m failed (exit $rc, ${err:-no valid review JSON}), log $log.$(echo "$m" | tr / _); next model" >&2
   done
