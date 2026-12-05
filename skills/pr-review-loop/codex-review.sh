@@ -120,7 +120,7 @@ else
   # files with --output), no grep (it prints matching lines of ignored env files), no read of env files (the
   # model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
   # the JSON cut out of the answer below, then checked field by field.
-  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env":"deny","*.env.*":"deny"},"glob":"allow","list":"allow"}}}}'
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny"},"glob":"allow","list":"allow"}}}}'
   diff="$out.diff"
   git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
@@ -147,8 +147,9 @@ $(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
   done
   [[ -n $model ]] || fail "every model failed: ${models[*]}; logs $log.*"
 fi
-# The reviewer only reads: a changed tree means it did not, and the review is not of the pushed head.
-[[ -z $(git status --porcelain) ]] || fail "the tree changed during the review; check git status, reset, review again"
+# The reviewer only reads: a changed tracked file means it did not, and the review is not of the pushed head.
+# Untracked files are left out: the output file may be inside the worktree.
+[[ -z $(git status --porcelain --untracked-files=no) ]] || fail "the tree changed during the review; check git status, reset, review again"
 # The verdict belongs to $sha only: a push during the review makes it stale.
 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || fail "git fetch origin $branch failed after the review"
 [[ $(git rev-parse "origin/$branch") == "$full_sha" ]] || fail "origin/$branch moved during the review; review the new head"

@@ -115,6 +115,7 @@ rm -f dirty
 cat > "$tmp/bin/opencode" <<'OC'
 #!/usr/bin/env bash
 printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE/oc-config.json"
 prev=""; for a in "$@"; do [[ $prev == -f ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
 echo 'Error: inotify noise'
 for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
@@ -135,6 +136,9 @@ echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json
 line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
 check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free/default on $short, 0 findings): $tmp/out/o.md" "$line"
 grep -q 'additionalProperties' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
+jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .glob == "allow" and .list == "allow"
+  and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list")] == [])' "$FAKE/oc-config.json" > /dev/null
+check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
 grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
 head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free, default) of $short$"; check "opencode header" 0 $?
 echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
