@@ -46,7 +46,7 @@ limit=${CODEX_REVIEW_TIMEOUT:-900}
 model_limit=${CODEX_REVIEW_MODEL_TIMEOUT:-600}
 # Only positive whole seconds: 0 is refused, since `timeout 0` would mean no limit at all.
 [[ $limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_TIMEOUT must be a positive number of seconds, not $limit"
-[[ $model_limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_MODEL_TIMEOUT must be a positive number of seconds, not $model_limit"
+[[ $engine != opencode || $model_limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_MODEL_TIMEOUT must be a positive number of seconds, not $model_limit"
 
 # Base: the PR's own base branch, so the diff is exactly what the PR merges; no PR: origin's default branch.
 base=${CODEX_REVIEW_BASE:-$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || true)}
@@ -194,7 +194,9 @@ fi
 # The verdict belongs to $sha only: a push during the review makes it stale.
 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || fail "git fetch origin $branch failed after the review"
 [[ $(git rev-parse "origin/$branch") == "$full_sha" ]] || fail "origin/$branch moved during the review; review the new head"
-[[ $engine == opencode ]] || valid_review "$json" || fail "answer is not valid review JSON, see $json"
+# Codex enforces the schema itself: only the shape the rest of the script reads is checked here.
+[[ $engine == opencode ]] || jq -e '(.verdict | IN("approve", "needs-attention")) and (.findings | type == "array")' "$json" > /dev/null 2>&1 \
+  || fail "answer is not valid review JSON, see $json"
 # approve means nothing left to answer: an approve that still lists findings counts as needs-attention.
 jq 'if (.findings | length) > 0 then .verdict = "needs-attention" else . end' "$json" > "$json.tmp" && mv "$json.tmp" "$json" \
   || fail "cannot normalise $json"

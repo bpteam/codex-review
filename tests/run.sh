@@ -175,6 +175,7 @@ grep -qE 'npmrc|env.local|id_rsa|credentials|tfstate' "$FAKE/attached.diff" "$FA
 grep -q keep.txt "$FAKE/attached.diff"; check "an ordinary file still reaches the model" 0 $?
 grep -q -- '-f .*task.md$' "$FAKE/args.txt"; check "the task is the last attachment" 0 $?
 CODEX_REVIEW_MODEL_TIMEOUT=0 "$review" "$tmp/out/o10.md" > /dev/null 2>&1; check "model timeout 0 exits 3" 3 $?
+CODEX_REVIEW_ENGINE=codex CODEX_REVIEW_MODEL_TIMEOUT=x "$review" "$tmp/out/o11.md" > /dev/null 2>&1; check "codex ignores the opencode model timeout" 0 $?
 # One deadline for all models: the first eats it, the second never starts.
 printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"
 OPENCODE_BIN="$tmp/bin/slow" CODEX_REVIEW_TIMEOUT=1 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o6.md" > "$tmp/o6.log" 2>&1
