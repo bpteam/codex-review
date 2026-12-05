@@ -136,7 +136,7 @@ echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json
 line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
 check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free/default on $short, 0 findings): $tmp/out/o.md" "$line"
 grep -q 'additionalProperties' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
-jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .glob == "allow" and .list == "allow"
+jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .read["*.git/*"] == "deny" and .read["*.key"] == "deny" and .glob == "allow" and .list == "allow"
   and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list")] == [])' "$FAKE/oc-config.json" > /dev/null
 check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
 grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
@@ -154,6 +154,11 @@ echo "rate limited" > "$FAKE/oc.err.a"
 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o5.md" > "$tmp/o5.log" 2>&1; check "fallback model answers" 0 $?
 head -1 "$tmp/out/o5.md" | grep -q "^### Codex review (p/b, default)"; check "heading names the model that answered" 0 $?
 grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model named" 0 $?
+# One deadline for all models: the first eats it, the second never starts.
+printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"
+OPENCODE_BIN="$tmp/bin/slow" CODEX_REVIEW_TIMEOUT=1 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o6.md" > "$tmp/o6.log" 2>&1
+check "out of time exits 3" 3 $?
+grep -q "out of time (1s) before p/b" "$tmp/o6.log"; check "second model not started after the deadline" 0 $?
 CODEX_REVIEW_ENGINE=nope "$review" "$tmp/out/o3.md" > /dev/null 2>&1; check "unknown engine exits 3" 3 $?
 unset CODEX_REVIEW_ENGINE OPENCODE_BIN
 

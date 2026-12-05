@@ -7,6 +7,6 @@ allowed-tools: ["Bash(${CLAUDE_PLUGIN_ROOT}/skills/pr-review-loop/codex-review.s
 PR: $ARGUMENTS (empty: `gh pr view --json number` of the current branch; no PR: say so and stop).
 
 1. In the PR's worktree, the tree clean and HEAD pushed (`${CLAUDE_PLUGIN_ROOT}/skills/pr-review-loop/codex-review.sh` refuses otherwise: report its error, do not commit or push on your own).
-2. Run `${CLAUDE_PLUGIN_ROOT}/skills/pr-review-loop/codex-review.sh <scratchpad>/codex-review-<n>-manual.md` in the background (about a minute).
+2. Run `${CLAUDE_PLUGIN_ROOT}/skills/pr-review-loop/codex-review.sh <scratchpad>/codex-review-<n>-manual.md` in the background (minutes; `CODEX_REVIEW_TIMEOUT`, 15 by default, caps all models together).
 3. Post the Markdown file as is: `gh pr comment <n> --body-file <file>`.
 4. Report the verdict and each finding in one line (priority, file:line, title). Do not fix anything: that is `/codex-review:loop`.

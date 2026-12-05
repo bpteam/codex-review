@@ -10,7 +10,7 @@
 #      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, or a comma list
 #        tried in order, the next on any failure; default DeepSeek v4.1 flash free, then seaglass-alpha-free,
 #        big-pickle, tidepool-alpha-free, mimo-v2.6-flash-free), CODEX_REVIEW_EFFORT (--variant when set).
-#        CODEX_REVIEW_TIMEOUT is per model.
+#        CODEX_REVIEW_TIMEOUT is for the whole review, all models together.
 #      Both:
 #      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
 set -euo pipefail
@@ -117,20 +117,24 @@ if [[ $engine == codex ]]; then
   fi
 else
   # opencode has no read-only sandbox and no output schema. No shell for the reviewer (git diff/log/show write
-  # files with --output), no grep (it prints matching lines of ignored env files), no read of env files (the
-  # model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
+  # files with --output), no grep (it prints matching lines of ignored env files), no read of env and credential files (.env*, .git/, keys,
+  # .npmrc/.netrc/.pypirc, credentials*; the model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
   # the JSON cut out of the answer below, then checked field by field.
-  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny"},"glob":"allow","list":"allow"}}}}'
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny","*.git/*":"deny","*.key":"deny","*.pem":"deny","*.p12":"deny","*.pfx":"deny","*id_rsa*":"deny","*id_ed25519*":"deny","*id_ecdsa*":"deny","*.npmrc":"deny","*.netrc":"deny","*.pypirc":"deny","*credentials*":"deny","*.kdbx":"deny"},"glob":"allow","list":"allow"}}}}'
   diff="$out.diff"
   git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"
   model=""
+  # One deadline for the whole review: a model gets what the ones before it left.
+  deadline=$((SECONDS + limit))
   for m in "${models[@]}"; do
+    left=$((deadline - SECONDS))
+    ((left > 0)) || { echo "codex-review: out of time (${limit}s) before $m" >&2; break; }
     rm -f "$json"
     rc=0
-    OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$m" "${variant[@]}" \
+    OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "$m" "${variant[@]}" \
       --format json -f "$diff" -- "$prompt
 
 You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools
@@ -145,7 +149,7 @@ $(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
     cp "$log" "$log.$(echo "$m" | tr / _)"
     echo "codex-review: $m failed (exit $rc, ${err:-no valid review JSON}), log $log.$(echo "$m" | tr / _); next model" >&2
   done
-  [[ -n $model ]] || fail "every model failed: ${models[*]}; logs $log.*"
+  [[ -n $model ]] || fail "no model gave a review within ${limit}s: ${models[*]}; logs $log.*"
 fi
 # The reviewer only reads: a changed tracked file means it did not, and the review is not of the pushed head.
 # Untracked files are left out: the output file may be inside the worktree.
