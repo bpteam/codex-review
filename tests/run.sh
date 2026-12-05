@@ -168,11 +168,12 @@ printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; do
 OPENCODE_BIN="$tmp/bin/oc2" CODEX_REVIEW_MODEL_TIMEOUT=1 CODEX_REVIEW_MODEL=p/slow,p/b "$review" "$tmp/out/o8.md" > /dev/null 2>&1
 check "per-model cap, next model answers" 0 $?
 # A changed secret-looking file reaches the model neither in the diff nor attached.
-mkdir -p deploy/.aws && for f in .npmrc deploy/.env.local id_rsa deploy/.aws/credentials infra.tfstate; do echo 'tok=t' > "$f"; done
+mkdir -p deploy/.aws && for f in .npmrc .env.local deploy/.env.local id_rsa deploy/.aws/credentials infra.tfstate; do echo 'tok=t' > "$f"; done
 echo ok > keep.txt && git add -A && git commit -qm secrets && git push -q origin feature
 "$review" "$tmp/out/o9.md" > /dev/null 2>&1; check "review with changed secret files" 0 $?
 grep -qE 'npmrc|env.local|id_rsa|credentials|tfstate' "$FAKE/attached.diff" "$FAKE/args.txt"; check "secret files kept from the model" 1 $?
 grep -q keep.txt "$FAKE/attached.diff"; check "an ordinary file still reaches the model" 0 $?
+grep -q -- '-f .*task.md$' "$FAKE/args.txt"; check "the task is the last attachment" 0 $?
 CODEX_REVIEW_MODEL_TIMEOUT=0 "$review" "$tmp/out/o10.md" > /dev/null 2>&1; check "model timeout 0 exits 3" 3 $?
 # One deadline for all models: the first eats it, the second never starts.
 printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"

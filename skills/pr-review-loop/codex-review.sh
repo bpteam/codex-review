@@ -142,6 +142,16 @@ else
     [[ -f $f ]] || continue
     attach+=(-f "$f")
   done < <(git diff --name-only --diff-filter=d "origin/$base...HEAD" -- . "${exclude[@]}")
+  # opencode puts the message before the attachments; after many files a model can lose the task (Seaglass once
+  # asked what to do). The task goes in again as the last attachment.
+  task="$out.task.md"
+  {
+    printf '%s\n\n' "$prompt"
+    printf 'You have no shell. Attached: git diff origin/%s...HEAD and every changed file whole. Read other files only\n' "$base"
+    printf 'when a finding needs them (callers, docs the diff names), a handful at most. Answer with one JSON object and\n'
+    printf 'nothing else, valid against this JSON Schema:\n%s\n' "$(cat "$schema")"
+  } > "$task"
+  attach+=(-f "$task")
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"
