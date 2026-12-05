@@ -111,7 +111,7 @@ valid_review() { jq -e '(keys == ["findings", "summary", "verdict"]) and (.verdi
     and (keys == ["confidence", "failure", "file", "line_end", "line_start", "priority", "recommendation", "title"])
     and (.priority | IN("P0", "P1", "P2"))
     and all(.title, .file, .failure, .recommendation; type == "string" and length > 0)
-    and all(.line_start, .line_end; type == "number" and . >= 1 and floor == .)
+    and all(.line_start, .line_end; type == "number" and . >= 1 and floor == .) and .line_start <= .line_end
     and (.confidence | type == "number" and . >= 0 and . <= 1))' "$1" > /dev/null 2>&1; }
 
 mkdir -p "$(dirname "$out")" || fail "cannot create $(dirname "$out")"
@@ -156,7 +156,9 @@ else
     mv=("${variant[@]}"); [[ $m == *#* ]] && mv=(--variant "${m#*#}")
     rm -f "$json"
     rc=0
-    OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "${m%%#*}" "${mv[@]}" \
+    # opencode caps a model's output at 32k tokens unless told otherwise; reasoning counts, and a reviewing model
+    # (Seaglass in a live run) can spend it all before the answer.
+    OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=64000 OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "${m%%#*}" "${mv[@]}" \
       --format json "${attach[@]}" -- "$prompt
 
 You have no shell. Attached: git diff origin/$base...HEAD and every changed file whole. Read other files only

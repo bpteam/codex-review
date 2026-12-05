@@ -116,6 +116,7 @@ cat > "$tmp/bin/opencode" <<'OC'
 #!/usr/bin/env bash
 printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE/oc-config.json"
+printf '%s' "${OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX:-}" > "$FAKE/oc-outmax"
 args=("$@"); printf '%s ' "${args[@]:0:${#args[@]}-1}" | sed 's/ -/\n-/g' > "$FAKE/args.txt"
 prev=""; for a in "$@"; do [[ $prev == -f && $a == *.diff ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
 echo 'Error: inotify noise'; echo '{not json'
@@ -143,6 +144,9 @@ check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
 grep -q -- '-f b' "$FAKE/args.txt"; check "opencode gets the changed files attached" 0 $?
 grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
 head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/seaglass-alpha-free, medium) of $short$"; check "opencode header" 0 $?
+check "opencode output cap raised" 64000 "$(cat "$FAKE/oc-outmax")"
+echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t","file":"a","line_start":5,"line_end":2,"failure":"f","recommendation":"r","confidence":0.5}]}' > "$FAKE/answer.json"
+"$review" "$tmp/out/o4b.md" > /dev/null 2>&1; check "finding with line_start > line_end exits 3" 3 $?
 echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
 "$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
 grep -q 'You have no shell' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?
