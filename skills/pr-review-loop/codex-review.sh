@@ -44,7 +44,7 @@ command -v gh > /dev/null || fail "gh not found"
 limit=${CODEX_REVIEW_TIMEOUT:-900}
 [[ $engine == opencode ]] && limit=${CODEX_REVIEW_TIMEOUT:-1800}
 model_limit=${CODEX_REVIEW_MODEL_TIMEOUT:-600}
-# timeout 0 means no timeout at all: only positive whole seconds.
+# Only positive whole seconds: 0 is refused, since `timeout 0` would mean no limit at all.
 [[ $limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_TIMEOUT must be a positive number of seconds, not $limit"
 [[ $model_limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_MODEL_TIMEOUT must be a positive number of seconds, not $model_limit"
 
