@@ -104,14 +104,17 @@ if [[ $engine == codex ]]; then
     fail "codex exec failed or ran over ${limit}s, see $log"
   fi
 else
-  # opencode has no read-only sandbox and no output schema: a review agent that may only read (every tool denied
-  # but reading and read-only git), and the schema in the prompt; the JSON is cut out of the answer below.
-  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow",
-    "bash":{"*":"deny","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","git blame*":"allow"}}}}}'
+  # opencode has no read-only sandbox and no output schema. No shell for the reviewer (git diff/log/show write
+  # files with --output): only read/grep/glob/list, the diff made here and attached; the schema in the prompt and
+  # the JSON cut out of the answer below, then checked field by field.
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow"}}}}'
+  diff="$out.diff"
+  git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   if ! OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$model" "${variant[@]}" \
-      --format json "$prompt
+      --format json -f "$diff" -- "$prompt
 
+You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools.
 Answer with one JSON object and nothing else, valid against this JSON Schema:
 $(cat "$schema")" > "$log" 2>&1 < /dev/null; then
     tail -5 "$log" >&2
@@ -128,7 +131,15 @@ fi
 # The verdict belongs to $sha only: a push during the review makes it stale.
 git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || fail "git fetch origin $branch failed after the review"
 [[ $(git rev-parse "origin/$branch") == "$full_sha" ]] || fail "origin/$branch moved during the review; review the new head"
-jq -e '(.verdict | IN("approve", "needs-attention")) and (.findings | type == "array")' "$json" > /dev/null 2>&1 \
+# The schema by hand (opencode does not enforce it): every field present, typed, nothing extra.
+jq -e '(keys == ["findings", "summary", "verdict"]) and (.verdict | IN("approve", "needs-attention"))
+  and (.summary | type == "string" and length > 0) and (.findings | type == "array")
+  and all(.findings[]; type == "object"
+    and (keys == ["confidence", "failure", "file", "line_end", "line_start", "priority", "recommendation", "title"])
+    and (.priority | IN("P0", "P1", "P2"))
+    and all(.title, .file, .failure, .recommendation; type == "string" and length > 0)
+    and all(.line_start, .line_end; type == "number" and . >= 1 and floor == .)
+    and (.confidence | type == "number" and . >= 0 and . <= 1))' "$json" > /dev/null 2>&1 \
   || fail "answer is not valid review JSON, see $json"
 # approve means nothing left to answer: an approve that still lists findings counts as needs-attention.
 jq 'if (.findings | length) > 0 then .verdict = "needs-attention" else . end' "$json" > "$json.tmp" && mv "$json.tmp" "$json" \

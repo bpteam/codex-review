@@ -132,6 +132,9 @@ line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
 check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free/default on $short, 0 findings): $tmp/out/o.md" "$line"
 grep -q '"verdict"' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
 head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free, default) of $short$"; check "opencode header" 0 $?
+echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
+"$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
+grep -q 'origin/main...HEAD' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?
 echo "balance is empty" > "$FAKE/oc.err"
 "$review" "$tmp/out/o2.md" > "$tmp/o2.log" 2>&1; check "opencode API error exits 3" 3 $?
 grep -q "opencode: balance is empty" "$tmp/o2.log"; check "opencode error named" 0 $?
