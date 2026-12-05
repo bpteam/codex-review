@@ -40,7 +40,8 @@ Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=open
 or a comma list tried in order, the next one when a model fails (limits, empty balance, timeout, no valid JSON);
 default `opencode/deepseek-v4.1-flash-free`, then `seaglass-alpha-free`, `big-pickle`, `tidepool-alpha-free`,
 `mimo-v2.6-flash-free`; the timeout is per model; `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
-the script gives it an agent with no shell (only read/grep/glob/list: `git` writes files with `--output`),
+the script gives it an agent with no shell (only read/glob/list: `git` writes files with `--output`, grep prints lines of ignored env files) and no read of
+`.env*` files (a free model's provider may keep what it reads),
 attaches the diff it made, puts the schema in the prompt and cuts the
 JSON out of the answer and checks it field by field. The review heading stays `### Codex review (<model>, <effort>)`, so the hook and the loop work
 unchanged. Set the engine for every session in `~/.claude/settings.json`, `"env": {"CODEX_REVIEW_ENGINE": "opencode"}`.

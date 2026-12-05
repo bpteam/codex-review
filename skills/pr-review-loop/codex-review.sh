@@ -117,9 +117,10 @@ if [[ $engine == codex ]]; then
   fi
 else
   # opencode has no read-only sandbox and no output schema. No shell for the reviewer (git diff/log/show write
-  # files with --output): only read/grep/glob/list, the diff made here and attached; the schema in the prompt and
+  # files with --output), no grep (it prints matching lines of ignored env files), no read of env files (the
+  # model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
   # the JSON cut out of the answer below, then checked field by field.
-  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow"}}}}'
+  agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env":"deny","*.env.*":"deny"},"glob":"allow","list":"allow"}}}}'
   diff="$out.diff"
   git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
@@ -132,7 +133,8 @@ else
     OPENCODE_CONFIG_CONTENT=$agent timeout "$limit" "$bin" run --pure --agent review -m "$m" "${variant[@]}" \
       --format json -f "$diff" -- "$prompt
 
-You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools.
+You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools
+(read, glob, list; env files are closed to you).
 Answer with one JSON object and nothing else, valid against this JSON Schema:
 $(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
     err=$(grep '^{' "$log" | jq -r 'select(.type == "error") | .error.data.message // .error.name' 2>/dev/null | head -1 || true)

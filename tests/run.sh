@@ -2,6 +2,7 @@
 # Tests of hooks/review-gate.sh and skills/pr-review-loop/codex-review.sh with fake `gh` and `codex` on PATH.
 # Usage: tests/run.sh   (needs bash, git, jq; no network)
 set -uo pipefail
+unset CODEX_REVIEW_ENGINE CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT OPENCODE_BIN  # the owner's settings must not reach the fakes
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 gate="$here/hooks/review-gate.sh"
