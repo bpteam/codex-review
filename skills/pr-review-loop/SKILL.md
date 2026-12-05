@@ -16,7 +16,7 @@ Each round, in the PR's worktree, on the pushed head of the PR:
    `**Verdict: approve**` or the last `Owner decided: ... round count restarts.` comment. Three already: go to 6,
    no fourth round.
 2. `<this skill's directory>/codex-review.sh <scratchpad>/codex-review-<n>-<round>.md`, in the background
-   (about a minute at `high`, 15 minutes at most); its last line is `verdict: approve|needs-attention`. Exit 3:
+   (about a minute at `high`, 15 minutes at most, 30 with opencode); its last line is `verdict: approve|needs-attention`. Exit 3:
    retry once, then notify the owner with the error and end the loop.
 3. Post the Markdown file on the PR as is: `gh pr comment <n> --body-file <file>`.
 4. `approve`, or `needs-attention` with every finding already answered with a reason (the owner's choice: a

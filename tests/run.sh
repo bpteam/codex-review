@@ -116,6 +116,7 @@ cat > "$tmp/bin/opencode" <<'OC'
 #!/usr/bin/env bash
 printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE/oc-config.json"
+args=("$@"); printf '%s ' "${args[@]:0:${#args[@]}-1}" | sed 's/ -/\n-/g' > "$FAKE/args.txt"
 prev=""; for a in "$@"; do [[ $prev == -f ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
 echo 'Error: inotify noise'
 for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
@@ -134,13 +135,13 @@ export CODEX_REVIEW_ENGINE=opencode OPENCODE_BIN="$tmp/bin/opencode"
 short=$(git rev-parse --short HEAD)
 echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
 line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
-check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free/default on $short, 0 findings): $tmp/out/o.md" "$line"
+check "opencode approve" "verdict: approve (opencode/deepseek-v4.1-flash-free#high/default on $short, 0 findings): $tmp/out/o.md" "$line"
 grep -q 'additionalProperties' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
 jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .read["*.git/*"] == "deny" and .read["*.key"] == "deny" and .glob == "allow" and .list == "allow"
   and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list")] == [])' "$FAKE/oc-config.json" > /dev/null
 check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
 grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
-head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free, default) of $short$"; check "opencode header" 0 $?
+head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/deepseek-v4.1-flash-free#high, default) of $short$"; check "opencode header" 0 $?
 echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
 "$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
 grep -q 'You have no shell' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?
@@ -154,6 +155,13 @@ echo "rate limited" > "$FAKE/oc.err.a"
 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o5.md" > "$tmp/o5.log" 2>&1; check "fallback model answers" 0 $?
 head -1 "$tmp/out/o5.md" | grep -q "^### Codex review (p/b, default)"; check "heading names the model that answered" 0 $?
 grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model named" 0 $?
+# A per-entry variant reaches opencode, without the #.
+CODEX_REVIEW_MODEL='p/v#low' "$review" "$tmp/out/o7.md" > /dev/null 2>&1; check "variant entry answers" 0 $?
+grep -q -- '--variant low' "$FAKE/args.txt" && grep -q -- '-m p/v$' "$FAKE/args.txt"; check "variant split from the model" 0 $?
+# A model over its own cap leaves time for the next.
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; done\nexec "%s" "$@"\n' "$tmp/bin/opencode" > "$tmp/bin/oc2" && chmod +x "$tmp/bin/oc2"
+OPENCODE_BIN="$tmp/bin/oc2" CODEX_REVIEW_MODEL_TIMEOUT=1 CODEX_REVIEW_MODEL=p/slow,p/b "$review" "$tmp/out/o8.md" > /dev/null 2>&1
+check "per-model cap, next model answers" 0 $?
 # One deadline for all models: the first eats it, the second never starts.
 printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"
 OPENCODE_BIN="$tmp/bin/slow" CODEX_REVIEW_TIMEOUT=1 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o6.md" > "$tmp/o6.log" 2>&1

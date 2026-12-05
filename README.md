@@ -39,7 +39,7 @@ logged in under `~/.codex`; `CODEX_BIN` overrides), `gh` logged in to the reposi
 Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode` (any `provider/model` it knows,
 or a comma list tried in order, the next one when a model fails (limits, empty balance, timeout, no valid JSON);
 default `opencode/deepseek-v4.1-flash-free`, then `seaglass-alpha-free`, `big-pickle`, `tidepool-alpha-free`,
-`mimo-v2.6-flash-free`; `CODEX_REVIEW_TIMEOUT` is for all models together; `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
+`mimo-v2.6-flash-free`; `CODEX_REVIEW_TIMEOUT` caps the whole review (1800 s for opencode), `CODEX_REVIEW_MODEL_TIMEOUT` one model (600 s); an entry may carry its variant, `provider/model#variant` (DeepSeek runs `#high`); `OPENCODE_BIN` overrides). It has no sandbox or output schema of its own:
 the script gives it an agent with no shell (only read/glob/list: `git` writes files with `--output`, grep prints lines of ignored env files) and no read of
 `.env*`, `.git/`, keys, `.npmrc`/`.netrc`/`.pypirc` or `credentials*` (a free model's provider may keep what it reads),
 attaches the diff it made, puts the schema in the prompt and cuts the

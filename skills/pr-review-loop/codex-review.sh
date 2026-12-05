@@ -10,7 +10,9 @@
 #      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model, or a comma list
 #        tried in order, the next on any failure; default DeepSeek v4.1 flash free, then seaglass-alpha-free,
 #        big-pickle, tidepool-alpha-free, mimo-v2.6-flash-free), CODEX_REVIEW_EFFORT (--variant when set).
-#        CODEX_REVIEW_TIMEOUT is for the whole review, all models together.
+#        An entry may name its variant: provider/model#variant (DeepSeek runs #high: at its default it can spend
+#        the whole 32k output budget on reasoning and answer nothing). CODEX_REVIEW_TIMEOUT caps the whole review
+#        (default 1800s for opencode), CODEX_REVIEW_MODEL_TIMEOUT one model (default 600s).
 #      Both:
 #      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
 set -euo pipefail
@@ -31,13 +33,15 @@ case $engine in
   opencode)
     bin=${OPENCODE_BIN:-$(command -v opencode)} || fail "opencode not found; set OPENCODE_BIN"
     [[ -x $bin ]] || fail "opencode not found; set OPENCODE_BIN"
-    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free,opencode/seaglass-alpha-free,opencode/big-pickle,opencode/tidepool-alpha-free,opencode/mimo-v2.6-flash-free}
+    model=${CODEX_REVIEW_MODEL:-opencode/deepseek-v4.1-flash-free#high,opencode/seaglass-alpha-free,opencode/big-pickle,opencode/tidepool-alpha-free,opencode/mimo-v2.6-flash-free}
     effort=${CODEX_REVIEW_EFFORT:-default} ;;
   *) fail "CODEX_REVIEW_ENGINE must be codex or opencode, not $engine" ;;
 esac
 command -v jq > /dev/null || fail "jq not found"
 command -v gh > /dev/null || fail "gh not found"
 limit=${CODEX_REVIEW_TIMEOUT:-900}
+[[ $engine == opencode ]] && limit=${CODEX_REVIEW_TIMEOUT:-1800}
+model_limit=${CODEX_REVIEW_MODEL_TIMEOUT:-600}
 
 # Base: the PR's own base branch, so the diff is exactly what the PR merges; no PR: origin's default branch.
 base=${CODEX_REVIEW_BASE:-$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || true)}
@@ -127,14 +131,17 @@ else
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"
   model=""
-  # One deadline for the whole review: a model gets what the ones before it left.
+  # One deadline for the whole review; one model gets at most model_limit of it, so a hung model leaves time
+  # for the next. An entry may carry its own variant: provider/model#variant.
   deadline=$((SECONDS + limit))
   for m in "${models[@]}"; do
     left=$((deadline - SECONDS))
     ((left > 0)) || { echo "codex-review: out of time (${limit}s) before $m" >&2; break; }
+    ((left < model_limit)) || left=$model_limit
+    mv=("${variant[@]}"); [[ $m == *#* ]] && mv=(--variant "${m#*#}")
     rm -f "$json"
     rc=0
-    OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "$m" "${variant[@]}" \
+    OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "${m%%#*}" "${mv[@]}" \
       --format json -f "$diff" -- "$prompt
 
 You have no shell: the attached file is git diff origin/$base...HEAD; read the files around it with your tools
