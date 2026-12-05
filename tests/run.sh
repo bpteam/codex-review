@@ -2,6 +2,7 @@
 # Tests of hooks/review-gate.sh and skills/pr-review-loop/codex-review.sh with fake `gh` and `codex` on PATH.
 # Usage: tests/run.sh   (needs bash, git, jq; no network)
 set -uo pipefail
+unset CODEX_REVIEW_ENGINE CODEX_REVIEW_MODEL CODEX_REVIEW_EFFORT OPENCODE_BIN  # the owner's settings must not reach the fakes
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 gate="$here/hooks/review-gate.sh"
@@ -108,6 +109,80 @@ line=$("$review" "$tmp/out/r2.md" 2>&1 | tail -1)
 check "approve with findings is needs-attention" "verdict: needs-attention" "${line%% (*}"
 echo x > dirty
 "$review" "$tmp/out/r3.md" > /dev/null 2>&1; check "dirty tree exits 3" 3 $?
+rm -f dirty
+
+# opencode engine: JSON events on stdout, the answer is the last text part, fenced and with prose around it.
+cat > "$tmp/bin/opencode" <<'OC'
+#!/usr/bin/env bash
+printf '%s' "${@: -1}" > "$FAKE/prompt.txt"
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE/oc-config.json"
+printf '%s' "${OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX:-}" > "$FAKE/oc-outmax"
+args=("$@"); printf '%s ' "${args[@]:0:${#args[@]}-1}" | sed 's/ -/\n-/g' > "$FAKE/args.txt"
+prev=""; for a in "$@"; do [[ $prev == -f && $a == *.diff ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
+echo 'Error: inotify noise'; echo '{not json'
+for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
+[[ -f $FAKE/oc.err.$m ]] && { jq -nc --arg e "$(cat "$FAKE/oc.err.$m")" '{type:"error",error:{data:{message:$e}}}'; exit 0; }
+if [[ -f $FAKE/oc.err ]]; then jq -nc --arg m "$(cat "$FAKE/oc.err")" '{type:"error",error:{name:"APIError",data:{message:$m}}}'; exit 0; fi
+jq -nc '{type:"text",part:{text:"thinking"}}'
+f='```'
+jq -nc --arg t "Here it is:
+${f}json
+$(cat "$FAKE/answer.json")
+$f
+done" '{type:"text",part:{text:$t}}'
+OC
+chmod +x "$tmp/bin/opencode"
+export CODEX_REVIEW_ENGINE=opencode OPENCODE_BIN="$tmp/bin/opencode"
+short=$(git rev-parse --short HEAD)
+echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
+line=$("$review" "$tmp/out/o.md" 2>&1 | tail -1)
+check "opencode approve" "verdict: approve (opencode/seaglass-alpha-free/medium on $short, 0 findings): $tmp/out/o.md" "$line"
+grep -q 'additionalProperties' "$FAKE/prompt.txt"; check "opencode prompt carries the schema" 0 $?
+jq -e '.agent.review.permission | .["*"] == "deny" and .read["*.env*"] == "deny" and .read["*.git/*"] == "deny" and .read["*.key"] == "deny" and .glob == "allow" and .list == "allow" and .external_directory == "deny"
+  and ([keys[] | select(. != "*" and . != "read" and . != "glob" and . != "list" and . != "external_directory")] == [])' "$FAKE/oc-config.json" > /dev/null
+check "opencode reviewer: no shell, edit or grep, no env reads" 0 $?
+grep -q -- '-f b' "$FAKE/args.txt"; check "opencode gets the changed files attached" 0 $?
+grep -q '^+++ b/' "$FAKE/attached.diff"; check "opencode gets the diff attached" 0 $?
+head -1 "$tmp/out/o.md" | grep -q "^### Codex review (opencode/seaglass-alpha-free, medium) of $short$"; check "opencode header" 0 $?
+check "opencode output cap raised" 64000 "$(cat "$FAKE/oc-outmax")"
+echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t","file":"a","line_start":5,"line_end":2,"failure":"f","recommendation":"r","confidence":0.5}]}' > "$FAKE/answer.json"
+"$review" "$tmp/out/o4b.md" > /dev/null 2>&1; check "finding with line_start > line_end exits 3" 3 $?
+echo '{"verdict":"needs-attention","summary":"s","findings":[{"priority":"P1","title":"t"}]}' > "$FAKE/answer.json"
+"$review" "$tmp/out/o4.md" > /dev/null 2>&1; check "opencode finding missing fields exits 3" 3 $?
+grep -q 'You have no shell' "$FAKE/prompt.txt"; check "opencode told the diff is attached" 0 $?
+echo "balance is empty" > "$FAKE/oc.err"
+"$review" "$tmp/out/o2.md" > "$tmp/o2.log" 2>&1; check "every opencode model failing exits 3" 3 $?
+grep -q "opencode/big-pickle failed (exit 0, balance is empty)" "$tmp/o2.log"; check "opencode error named per model" 0 $?
+rm -f "$FAKE/oc.err"
+# Fallback: the first model errors, the second answers; the heading names the second.
+echo '{"verdict":"approve","summary":"fine","findings":[]}' > "$FAKE/answer.json"
+echo "rate limited" > "$FAKE/oc.err.a"
+CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o5.md" > "$tmp/o5.log" 2>&1; check "fallback model answers" 0 $?
+head -1 "$tmp/out/o5.md" | grep -q "^### Codex review (p/b, default)"; check "heading names the model that answered" 0 $?
+grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model named" 0 $?
+# A per-entry variant reaches opencode, without the #.
+CODEX_REVIEW_MODEL='p/v#low' "$review" "$tmp/out/o7.md" > /dev/null 2>&1; check "variant entry answers" 0 $?
+grep -q -- '--variant low' "$FAKE/args.txt" && grep -q -- '-m p/v$' "$FAKE/args.txt"; check "variant split from the model" 0 $?
+# A model over its own cap leaves time for the next.
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; done\nexec "%s" "$@"\n' "$tmp/bin/opencode" > "$tmp/bin/oc2" && chmod +x "$tmp/bin/oc2"
+OPENCODE_BIN="$tmp/bin/oc2" CODEX_REVIEW_MODEL_TIMEOUT=1 CODEX_REVIEW_MODEL=p/slow,p/b "$review" "$tmp/out/o8.md" > /dev/null 2>&1
+check "per-model cap, next model answers" 0 $?
+# A changed secret-looking file reaches the model neither in the diff nor attached.
+mkdir -p deploy/.aws && for f in .npmrc .env.local deploy/.env.local id_rsa deploy/.aws/credentials infra.tfstate; do echo 'tok=t' > "$f"; done
+echo ok > keep.txt && git add -A && git commit -qm secrets && git push -q origin feature
+"$review" "$tmp/out/o9.md" > /dev/null 2>&1; check "review with changed secret files" 0 $?
+grep -qE 'npmrc|env.local|id_rsa|credentials|tfstate' "$FAKE/attached.diff" "$FAKE/args.txt"; check "secret files kept from the model" 1 $?
+grep -q keep.txt "$FAKE/attached.diff"; check "an ordinary file still reaches the model" 0 $?
+grep -q -- '-f .*task.md$' "$FAKE/args.txt"; check "the task is the last attachment" 0 $?
+CODEX_REVIEW_MODEL_TIMEOUT=0 "$review" "$tmp/out/o10.md" > /dev/null 2>&1; check "model timeout 0 exits 3" 3 $?
+CODEX_REVIEW_ENGINE=codex CODEX_REVIEW_MODEL_TIMEOUT=x "$review" "$tmp/out/o11.md" > /dev/null 2>&1; check "codex ignores the opencode model timeout" 0 $?
+# One deadline for all models: the first eats it, the second never starts.
+printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"
+OPENCODE_BIN="$tmp/bin/slow" CODEX_REVIEW_TIMEOUT=1 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o6.md" > "$tmp/o6.log" 2>&1
+check "out of time exits 3" 3 $?
+grep -q "out of time (1s) before p/b" "$tmp/o6.log"; check "second model not started after the deadline" 0 $?
+CODEX_REVIEW_ENGINE=nope "$review" "$tmp/out/o3.md" > /dev/null 2>&1; check "unknown engine exits 3" 3 $?
+unset CODEX_REVIEW_ENGINE OPENCODE_BIN
 
 echo "$pass passed, $failed failed"
 [[ $failed -eq 0 ]]

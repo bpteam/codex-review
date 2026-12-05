@@ -1,10 +1,14 @@
 ---
-description: Check the review loop can run here - Codex CLI, login, model, gh, jq, repo docs, the plugin's Stop hook
+description: Check the review loop can run here - Codex CLI or opencode, login, model, gh, jq, repo docs, the plugin's Stop hook
 argument-hint: "(no arguments)"
-allowed-tools: ["Bash(command -v:*)", "Bash(gh auth status:*)", "Bash(jq:*)", "Bash(ls:*)", "Bash(test:*)", "Bash(/usr/lib/chatgpt/resources/codex --version)", "Bash(git rev-parse:*)", "Bash(git remote:*)", "Read"]
+allowed-tools: ["Bash(command -v:*)", "Bash(gh auth status:*)", "Bash(jq:*)", "Bash(ls:*)", "Bash(test:*)", "Bash(/usr/lib/chatgpt/resources/codex --version)", "Bash(opencode --version)", "Bash(opencode models:*)", "Bash(opencode auth list)", "Bash(git rev-parse:*)", "Bash(git remote:*)", "Read"]
 ---
 
 Check and report each line as OK or the fix. Read only.
+
+Engine: `CODEX_REVIEW_ENGINE` (default `codex`). With `opencode`, lines 1-2 become: `${OPENCODE_BIN:-opencode}`
+executable, its `--version`; each entry of `CODEX_REVIEW_MODEL` (comma list; default in the script header), without
+its `#variant`, listed by `opencode models`; its provider has credentials in `opencode auth list`.
 
 1. Codex CLI: `${CODEX_BIN:-/usr/lib/chatgpt/resources/codex}` executable (else `codex` on PATH), its `--version`.
 2. Logged in: `~/.codex/auth.json` exists. Model `${CODEX_REVIEW_MODEL:-gpt-6-luna}` is listed in
