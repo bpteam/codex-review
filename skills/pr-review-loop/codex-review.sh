@@ -15,7 +15,7 @@
 #        (default 1800s for opencode), CODEX_REVIEW_MODEL_TIMEOUT one model (default 600s). The heading names the
 #        model and variant that answered.
 #      Both:
-#      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, default 900).
+#      CODEX_REVIEW_BASE (default: the PR's base branch, else origin's default branch), CODEX_REVIEW_TIMEOUT (seconds, the whole review: 900 for codex, 1800 for opencode).
 set -euo pipefail
 
 fail() { echo "codex-review: $*" >&2; exit 3; }
@@ -43,6 +43,9 @@ command -v gh > /dev/null || fail "gh not found"
 limit=${CODEX_REVIEW_TIMEOUT:-900}
 [[ $engine == opencode ]] && limit=${CODEX_REVIEW_TIMEOUT:-1800}
 model_limit=${CODEX_REVIEW_MODEL_TIMEOUT:-600}
+# timeout 0 means no timeout at all: only positive whole seconds.
+[[ $limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_TIMEOUT must be a positive number of seconds, not $limit"
+[[ $model_limit =~ ^[1-9][0-9]*$ ]] || fail "CODEX_REVIEW_MODEL_TIMEOUT must be a positive number of seconds, not $model_limit"
 
 # Base: the PR's own base branch, so the diff is exactly what the PR merges; no PR: origin's default branch.
 base=${CODEX_REVIEW_BASE:-$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || true)}
@@ -126,16 +129,18 @@ else
   # .npmrc/.netrc/.pypirc, credentials*; the model's provider may keep what it reads): only read/glob/list, the diff made here and attached; the schema in the prompt and
   # the JSON cut out of the answer below, then checked field by field.
   agent='{"agent":{"review":{"mode":"primary","permission":{"*":"deny","read":{"*":"allow","*.env*":"deny","*.git/*":"deny","*.key":"deny","*.pem":"deny","*.p12":"deny","*.pfx":"deny","*id_rsa*":"deny","*id_ed25519*":"deny","*id_ecdsa*":"deny","*.npmrc":"deny","*.netrc":"deny","*.pypirc":"deny","*credentials*":"deny","*.kdbx":"deny","*id_dsa*":"deny","*.ppk":"deny","*.jks":"deny","*.keystore":"deny","*.ssh/*":"deny","*.aws/*":"deny","*.docker/config.json":"deny","*service-account*":"deny","*.git":"deny"},"external_directory":"deny","glob":"allow","list":"allow"}}}}'
+  # Secret-looking paths never reach the model: out of the diff, the attachments and its read tool alike.
+  secret=('*.env*' '*.git/*' '*.git' '*.key' '*.pem' '*.p12' '*.pfx' '*id_rsa*' '*id_dsa*' '*id_ed25519*' '*id_ecdsa*' '*.npmrc' '*.netrc' '*.pypirc' '*credentials*' '*.kdbx' '*.ppk' '*.jks' '*.keystore' '*.ssh/*' '*.aws/*' '*.docker/config.json' '*service-account*')
+  exclude=(); for p in "${secret[@]}"; do exclude+=(":(exclude,glob)**/$p"); done
   diff="$out.diff"
-  git diff "origin/$base...HEAD" > "$diff" || fail "git diff origin/$base...HEAD failed"
+  git diff "origin/$base...HEAD" -- . "${exclude[@]}" > "$diff" || fail "git diff origin/$base...HEAD failed"
   # The changed files whole, attached: a free model on a slow endpoint re-thinks everything it has read before each
   # tool call, so every read it does not need saves minutes. Files the read rules close stay out.
   attach=(-f "$diff")
   while IFS= read -r f; do
     [[ -f $f ]] || continue
-    case $f in *.env*|*.git/*|*.key|*.pem|*.p12|*.pfx|*id_rsa*|*id_dsa*|*id_ed25519*|*id_ecdsa*|*.npmrc|*.netrc|*.pypirc|*credentials*|*.kdbx|*.ppk|*.jks|*.keystore|*service-account*) continue ;; esac
     attach+=(-f "$f")
-  done < <(git diff --name-only --diff-filter=d "origin/$base...HEAD")
+  done < <(git diff --name-only --diff-filter=d "origin/$base...HEAD" -- . "${exclude[@]}")
   variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"

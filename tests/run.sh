@@ -163,6 +163,11 @@ grep -q -- '--variant low' "$FAKE/args.txt" && grep -q -- '-m p/v$' "$FAKE/args.
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; done\nexec "%s" "$@"\n' "$tmp/bin/opencode" > "$tmp/bin/oc2" && chmod +x "$tmp/bin/oc2"
 OPENCODE_BIN="$tmp/bin/oc2" CODEX_REVIEW_MODEL_TIMEOUT=1 CODEX_REVIEW_MODEL=p/slow,p/b "$review" "$tmp/out/o8.md" > /dev/null 2>&1
 check "per-model cap, next model answers" 0 $?
+# A changed secret-looking file reaches the model neither in the diff nor attached.
+echo '_authToken=t' > .npmrc && git add .npmrc && git commit -qm npmrc && git push -q origin feature
+"$review" "$tmp/out/o9.md" > /dev/null 2>&1; check "review with a changed .npmrc" 0 $?
+grep -q npmrc "$FAKE/attached.diff" "$FAKE/args.txt"; check ".npmrc kept from the model" 1 $?
+CODEX_REVIEW_MODEL_TIMEOUT=0 "$review" "$tmp/out/o10.md" > /dev/null 2>&1; check "model timeout 0 exits 3" 3 $?
 # One deadline for all models: the first eats it, the second never starts.
 printf '#!/usr/bin/env bash\nsleep 3\n' > "$tmp/bin/slow" && chmod +x "$tmp/bin/slow"
 OPENCODE_BIN="$tmp/bin/slow" CODEX_REVIEW_TIMEOUT=1 CODEX_REVIEW_MODEL=p/a,p/b "$review" "$tmp/out/o6.md" > "$tmp/o6.log" 2>&1
