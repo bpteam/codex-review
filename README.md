@@ -39,7 +39,6 @@ logged in under `~/.codex`; `CODEX_BIN` overrides), `gh` logged in to the reposi
 Instead of Codex: [opencode](https://opencode.ai) with `CODEX_REVIEW_ENGINE=opencode`. `CODEX_REVIEW_MODEL` is a
 `provider/model[#variant]` or a comma list of them tried in order, the next one when a model fails (limits, empty
 balance, timeout, no valid JSON). Default, best reviews first: `opencode/seaglass-alpha-free#medium`,
-`openrouter/nvidia/nemotron-3-ultra-550b-a55b:free#medium`, `openrouter/nvidia/nemotron-3.5-super-vl:free#medium`,
 `openrouter/baidu/ernie-5.5-flash-preview:free#medium`, `opencode/deepseek-v4.1-flash-free#low`, `openrouter/google/gemma-4-31b-it:free#medium`,
 `opencode/big-pickle`, `opencode/mimo-v2.6-flash-free` (the OpenRouter ones need an OpenRouter key in `opencode auth`;
 without it they fail and the next model runs). `CODEX_REVIEW_TIMEOUT` caps the whole review (1800 s for
