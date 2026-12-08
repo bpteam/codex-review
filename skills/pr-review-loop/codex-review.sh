@@ -152,7 +152,6 @@ else
     printf 'nothing else, valid against this JSON Schema:\n%s\n' "$(cat "$schema")"
   } > "$task"
   attach+=(-f "$task")
-  variant=(); [[ $effort == default ]] || variant=(--variant "$effort")
   # Models in order: the next one when a model fails (limits, empty balance, timeout, no valid JSON).
   IFS=, read -ra models <<< "$model"
   model=""
@@ -163,12 +162,15 @@ else
     left=$((deadline - SECONDS))
     ((left > 0)) || { echo "codex-review: out of time (${limit}s) before $m" >&2; break; }
     ((left < model_limit)) || left=$model_limit
-    mv=("${variant[@]}"); [[ $m == *#* ]] && mv=(--variant "${m#*#}")
+    # opencode 2.4+: the variant goes in -m as provider/model#variant (no --variant flag).
+    v=$effort; [[ $m == *#* ]] && v=${m#*#}
+    mm=${m%%#*}; [[ $v == default ]] || mm="$mm#$v"
     rm -f "$json"
     rc=0
     # opencode caps a model's output at 32k tokens unless told otherwise; reasoning counts, and a reviewing model
-    # (Seaglass in a live run) can spend it all before the answer.
-    OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=64000 OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --pure --agent review -m "${m%%#*}" "${mv[@]}" \
+    # (Seaglass in a live run) can spend it all before the answer. --standalone: a private server, so this env
+    # (the locked-down agent) applies; the shared background service would not see it. --archived: out of session lists.
+    OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX=64000 OPENCODE_CONFIG_CONTENT=$agent timeout "$left" "$bin" run --standalone --archived --agent review -m "$mm" \
       --format json "${attach[@]}" -- "$prompt
 
 You have no shell. Attached: git diff origin/$base...HEAD and every changed file whole. Read other files only
@@ -176,12 +178,12 @@ when a finding needs them (callers, docs the diff names), a handful at most; env
 to you. Do not re-read what is attached. Answer as soon as you have checked your findings.
 Answer with one JSON object and nothing else, valid against this JSON Schema:
 $(cat "$schema")" > "$log" 2>&1 < /dev/null || rc=$?
-    err=$(grep '^{' "$log" | jq -R 'fromjson? // empty' 2>/dev/null | jq -r 'select(.type == "error") | .error.data.message // .error.name' 2>/dev/null | head -1 || true)
+    err=$(grep '^{' "$log" | jq -R 'fromjson? // empty' 2>/dev/null | jq -r 'select(.type == "error") | .error.message // .error.data.message // .error.name' 2>/dev/null | head -1 || true)
     # The last text the model wrote, from its first { to its last } (drops ```json fences and prose around it).
     grep '^{' "$log" | jq -R 'fromjson? // empty' 2>/dev/null | jq -rs '[.[] | select(.type == "text") | .part.text] | last // ""' 2>/dev/null \
       | sed -n '/{/,$p' | tac | sed -n '/}/,$p' | tac | sed '1s/^[^{]*//; $s/}[^}]*$/}/' > "$json" || true
     if [[ $rc -eq 0 && -z $err ]] && valid_review "$json"; then
-      model=${m%%#*}; [[ ${#mv[@]} -gt 0 ]] && effort=${mv[1]}; break
+      model=${m%%#*}; effort=$v; break
     fi
     cp "$log" "$log.$(echo "$m" | tr / _)"
     echo "codex-review: $m failed (exit $rc, ${err:-no valid review JSON}), log $log.$(echo "$m" | tr / _); next model" >&2
