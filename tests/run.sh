@@ -120,8 +120,8 @@ printf '%s' "${OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX:-}" > "$FAKE/oc-outmax"
 args=("$@"); printf '%s ' "${args[@]:0:${#args[@]}-1}" | sed 's/ -/\n-/g' > "$FAKE/args.txt"
 prev=""; for a in "$@"; do [[ $prev == -f && $a == *.diff ]] && cp "$a" "$FAKE/attached.diff"; prev=$a; done
 echo 'Error: inotify noise'; echo '{not json'
-for a in "$@"; do [[ $prev == -m ]] && m=${a##*/}; prev=$a; done
-[[ -f $FAKE/oc.err.$m ]] && { jq -nc --arg e "$(cat "$FAKE/oc.err.$m")" '{type:"error",error:{data:{message:$e}}}'; exit 0; }
+for a in "$@"; do [[ $prev == -m ]] && m=${a##*/} && m=${m%%#*}; prev=$a; done
+[[ -f $FAKE/oc.err.$m ]] && { jq -nc --arg e "$(cat "$FAKE/oc.err.$m")" '{type:"error",error:{type:"provider.no-route",message:$e}}'; exit 0; }
 if [[ -f $FAKE/oc.err ]]; then jq -nc --arg m "$(cat "$FAKE/oc.err")" '{type:"error",error:{name:"APIError",data:{message:$m}}}'; exit 0; fi
 jq -nc '{type:"text",part:{text:"thinking"}}'
 f='```'
@@ -162,7 +162,10 @@ head -1 "$tmp/out/o5.md" | grep -q "^### Codex review (p/b, default)"; check "he
 grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model named" 0 $?
 # A per-entry variant reaches opencode, without the #.
 CODEX_REVIEW_MODEL='p/v#low' "$review" "$tmp/out/o7.md" > /dev/null 2>&1; check "variant entry answers" 0 $?
-grep -q -- '--variant low' "$FAKE/args.txt" && grep -q -- '-m p/v$' "$FAKE/args.txt"; check "variant split from the model" 0 $?
+grep -q -- '-m p/v#low$' "$FAKE/args.txt" && ! grep -q -- '--variant\|--pure' "$FAKE/args.txt"; check "variant passed in -m (opencode 2.4)" 0 $?
+CODEX_REVIEW_MODEL='p/v#default' "$review" "$tmp/out/o8.md" > /dev/null 2>&1; check "explicit #default answers" 0 $?
+grep -q -- '-m p/v#default$' "$FAKE/args.txt"; check "explicit #default kept in -m" 0 $?
+grep -q -- '--standalone' "$FAKE/args.txt"; check "opencode runs standalone so the agent config applies" 0 $?
 # A model over its own cap leaves time for the next.
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; done\nexec "%s" "$@"\n' "$tmp/bin/opencode" > "$tmp/bin/oc2" && chmod +x "$tmp/bin/oc2"
 OPENCODE_BIN="$tmp/bin/oc2" CODEX_REVIEW_MODEL_TIMEOUT=1 CODEX_REVIEW_MODEL=p/slow,p/b "$review" "$tmp/out/o8.md" > /dev/null 2>&1
