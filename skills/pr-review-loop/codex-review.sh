@@ -164,7 +164,7 @@ else
     ((left < model_limit)) || left=$model_limit
     # opencode 2.4+: the variant goes in -m as provider/model#variant (no --variant flag).
     v=$effort; [[ $m == *#* ]] && v=${m#*#}
-    mm=${m%%#*}; [[ $v == default ]] || mm="$mm#$v"
+    mm=${m%%#*}; [[ $v == default && $m != *#* ]] || mm="$mm#$v"
     rm -f "$json"
     rc=0
     # opencode caps a model's output at 32k tokens unless told otherwise; reasoning counts, and a reviewing model

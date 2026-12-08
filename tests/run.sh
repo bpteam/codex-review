@@ -163,6 +163,8 @@ grep -q "p/a failed (exit 0, rate limited)" "$tmp/o5.log"; check "failed model n
 # A per-entry variant reaches opencode, without the #.
 CODEX_REVIEW_MODEL='p/v#low' "$review" "$tmp/out/o7.md" > /dev/null 2>&1; check "variant entry answers" 0 $?
 grep -q -- '-m p/v#low$' "$FAKE/args.txt" && ! grep -q -- '--variant\|--pure' "$FAKE/args.txt"; check "variant passed in -m (opencode 2.4)" 0 $?
+CODEX_REVIEW_MODEL='p/v#default' "$review" "$tmp/out/o8.md" > /dev/null 2>&1; check "explicit #default answers" 0 $?
+grep -q -- '-m p/v#default$' "$FAKE/args.txt"; check "explicit #default kept in -m" 0 $?
 grep -q -- '--standalone' "$FAKE/args.txt"; check "opencode runs standalone so the agent config applies" 0 $?
 # A model over its own cap leaves time for the next.
 printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ $a == p/slow ]] && sleep 5; done\nexec "%s" "$@"\n' "$tmp/bin/opencode" > "$tmp/bin/oc2" && chmod +x "$tmp/bin/oc2"
