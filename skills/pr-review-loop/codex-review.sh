@@ -10,9 +10,9 @@
 #      opencode: OPENCODE_BIN (default `opencode` on PATH), CODEX_REVIEW_MODEL (provider/model[#variant], or a comma
 #        list tried in order, the next on any failure). Default, best reviews first (OpenRouter's need its key in
 #        opencode): opencode's seaglass-alpha-free#medium, then
-#        ernie-5.5-flash (OpenRouter, #medium), opencode's deepseek-v4.1-flash-free#low (higher, it can spend its whole 32k output
+#        opencode's deepseek-v4.1-flash-free#low (higher, it can spend its whole 32k output
 #        on reasoning and answer nothing), OpenRouter gemma-4-31b#medium, opencode big-pickle and mimo-v2.6-flash-free.
-#        CODEX_REVIEW_EFFORT: --variant for entries without one. CODEX_REVIEW_TIMEOUT caps the whole review
+#        CODEX_REVIEW_EFFORT: the variant for entries without one. CODEX_REVIEW_TIMEOUT caps the whole review
 #        (default 1800s for opencode), CODEX_REVIEW_MODEL_TIMEOUT one model (default 600s). The heading names the
 #        model and variant that answered.
 #      Both:
@@ -35,7 +35,7 @@ case $engine in
   opencode)
     bin=${OPENCODE_BIN:-$(command -v opencode)} || fail "opencode not found; set OPENCODE_BIN"
     [[ -x $bin ]] || fail "opencode not found; set OPENCODE_BIN"
-    model=${CODEX_REVIEW_MODEL:-opencode/seaglass-alpha-free#medium,openrouter/baidu/ernie-5.5-flash-preview:free#medium,opencode/deepseek-v4.1-flash-free#low,openrouter/google/gemma-4-31b-it:free#medium,opencode/big-pickle,opencode/mimo-v2.6-flash-free}
+    model=${CODEX_REVIEW_MODEL:-opencode/seaglass-alpha-free#medium,opencode/deepseek-v4.1-flash-free#low,openrouter/google/gemma-4-31b-it:free#medium,opencode/big-pickle,opencode/mimo-v2.6-flash-free}
     effort=${CODEX_REVIEW_EFFORT:-default} ;;
   *) fail "CODEX_REVIEW_ENGINE must be codex or opencode, not $engine" ;;
 esac
