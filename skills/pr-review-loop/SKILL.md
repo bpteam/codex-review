@@ -19,8 +19,8 @@ Each round, in the PR's worktree, on the pushed head of the PR:
    (about a minute at `high`, 15 minutes at most, 30 with opencode); its last line is `verdict: approve|needs-attention`. Exit 3:
    retry once, then notify the owner with the error and end the loop.
 3. Post the Markdown file on the PR as is: `gh pr comment <n> --body-file <file>`.
-4. `approve`, or the owner's own decision to merge as is after 3 rounds (posted as `Owner decided: merge as is.`),
-   checks green, and the PR head
+4. A PR is ready only on `approve`, with one exception: the owner's own decision to merge as is after 3 rounds
+   without it (posted as `Owner decided: merge as is.`; never the agent's own choice). Then, checks green and the PR head
    (`gh pr view <n> --json headRefOid`) is still the reviewed sha (else review again): `gh pr ready <n>` and
    PushNotification "PR #n ready to merge" with rounds and fixes; end the loop.
    No review request: PRs are opened from the owner's account and GitHub refuses one for the author.

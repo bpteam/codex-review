@@ -52,7 +52,8 @@ Work in a worktree and a branch like any change; follow the repo's own rules for
      skill is linked into `~/.claude/skills`;
      other agents: the repo's `review-loop.md` by hand); review, post, fix or argue every finding, push, again until
      `approve`, at most 3 rounds; an answered finding does not end the loop; then `gh pr ready` and one notice; no
-     `approve` after 3 rounds: the PR stays a draft and the owner decides, merge as is or another 3 rounds; the owner is not asked to look before that, except when the
+     `approve` after 3 rounds: the PR stays a draft and the owner decides, merge as is (the one way to ready without `approve`) or another 3
+     rounds; the owner is not asked to look before that, except when the
      loop stops on its own rules;
    - a short `## Review guidelines` section that only points to the file ("Reviewing a pull request (Codex or any
      agent): read <doc or docs>/review-guidelines.md first and follow it");
