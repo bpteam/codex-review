@@ -12,10 +12,11 @@ the skill's base directory); the repository keeps no copy.
 
 Each round, in the PR's worktree, on the pushed head of the PR:
 
-1. The newest owner's decision after the last review is `Owner decided: merge as is.`: no new round, go to 4.
-   Otherwise count earlier rounds: PR comments headed `### Codex review (` posted after the last one with
-   `**Verdict: approve**` or the last `Owner decided: ... round count restarts.` comment. Three already: go to 6,
-   no fourth round.
+1. Count earlier rounds: PR comments headed `### Codex review (` posted after the last one with
+   `**Verdict: approve**` or the last `Owner decided: ... round count restarts.` comment. Three already: no
+   fourth round. The newest owner's decision after the third review is `Owner decided: merge as is.`: go to 4, else
+   go to 6. Fewer than three: run the next round, also when a `merge as is` was posted early (it does not count; say
+   so to the owner).
 2. `<this skill's directory>/codex-review.sh <scratchpad>/codex-review-<n>-<round>.md`, in the background
    (about a minute at `high`, 15 minutes at most, 30 with opencode); its last line is `verdict: approve|needs-attention`. Exit 3:
    retry once, then notify the owner with the error and end the loop.

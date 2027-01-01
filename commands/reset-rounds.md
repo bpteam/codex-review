@@ -14,7 +14,8 @@ Post on the PR, as one comment:
 Owner decided: <decision>; round count restarts.
 ```
 
-The decision is to merge as is: the second line is `Owner decided: merge as is.` with no restart, and the next
+The decision is to merge as is: first count the rounds as `/codex-review:status` does. Fewer than three since the last
+`approve` or restart: post nothing, tell the owner how many are left. Three: the second line is `Owner decided: merge as is.` with no restart, and the next
 `/codex-review:loop <n>` runs no review, checks the head and the checks, and marks the PR ready.
 
 Then say the loop can go on from round 1 (`/codex-review:loop <n>`); do not start it unless the owner asks.
