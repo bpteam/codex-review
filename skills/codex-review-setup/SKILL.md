@@ -51,8 +51,8 @@ Work in a worktree and a branch like any change; follow the repo's own rules for
      author agent runs the loop every time without being asked (Claude Code: `/loop /codex-review:pr-review-loop <number>`, or `/loop /pr-review-loop <number>` while the
      skill is linked into `~/.claude/skills`;
      other agents: the repo's `review-loop.md` by hand); review, post, fix or argue every finding, push, again until
-     `approve` or every finding left is answered with a reason, at most 3 rounds; then `gh pr ready` and one notice
-     listing the findings left open; the owner is not asked to look before that, except when the
+     `approve`, at most 3 rounds; an answered finding does not end the loop; then `gh pr ready` and one notice; no
+     `approve` after 3 rounds: the PR stays a draft and the owner decides, merge as is or another 3 rounds; the owner is not asked to look before that, except when the
      loop stops on its own rules;
    - a short `## Review guidelines` section that only points to the file ("Reviewing a pull request (Codex or any
      agent): read <doc or docs>/review-guidelines.md first and follow it");
@@ -69,8 +69,8 @@ Work in a worktree and a branch like any change; follow the repo's own rules for
 6. Add the `pr-review-loop` skill to the repo's skills index, if it has one, as an external skill of this plugin.
 7. Stop hook: none to install. The plugin registers `hooks/review-gate.sh` for every session; it passes in a repo
    without `review-loop.md`. The repo's own Stop hook stays as it is (the review is not one of its stages).
-   It passes on `approve`, or on `needs-attention` followed by a later `Answers to Codex review of <sha>` or
-   `Loop stopped:` comment; it matches reviews by tree, so a squash keeps the review; no PR, or no `gh`, passes;
+   It passes on `approve`, or on `needs-attention` followed by a later `Loop stopped:` comment (answers alone do not
+   pass: the next round is due); it matches reviews by tree, so a squash keeps the review; no PR, or no `gh`, passes;
    a `gh` error blocks; it blocks once. It is a reminder, not a security boundary: the loop posts from the owner's
    account.
 8. Docs index lines for both new docs. Run the repo's checks.
@@ -87,8 +87,9 @@ means `/loop /pr-review-loop <number>` (plugin: `/loop /codex-review:pr-review-l
 | State | Then |
 |---|---|
 | `verdict: approve` on the last pushed commit, checks green | `gh pr ready`, push notification "PR #n ready to merge" |
-| only findings the author disagrees with, each answered | same; the notice names them so the owner decides |
-| 3 rounds since the last `approve` or owner's answer (never a 4th) with a finding unanswered, or a product decision | stop, notify the owner with open findings and both positions |
+| `needs-attention`, fewer than 3 rounds, every finding fixed or answered | next round |
+| 3 rounds without `approve` since the last `approve` or owner's decision (never a 4th), answered findings included | stop, the PR stays a draft; the owner gets the open findings with both positions and decides: merge as is, or another 3 rounds |
+| a product decision | stop, notify the owner with the question |
 | `codex-review.sh` fails twice | stop, notify the owner with its error |
 
 Before merge, follow the repo's merge rules (e.g. squash into one commit); if the squash changes the tree, run one
@@ -99,4 +100,4 @@ resolve the conflicts; if the app's `sync_with_base_branch` refuses, use a plain
 once, do not retry it or send the owner to app settings. Then checks, push, one more round on the new head.
 
 After the owner answers an escalation in the PR, the author posts `Owner decided: <decision>; round count restarts.`
-and the loop goes on from round 1.
+and the loop goes on from round 1. "Merge as is" is posted as `Owner decided: merge as is.`, then `gh pr ready`.

@@ -19,18 +19,22 @@ Each round, in the PR's worktree, on the pushed head of the PR:
    (about a minute at `high`, 15 minutes at most, 30 with opencode); its last line is `verdict: approve|needs-attention`. Exit 3:
    retry once, then notify the owner with the error and end the loop.
 3. Post the Markdown file on the PR as is: `gh pr comment <n> --body-file <file>`.
-4. `approve`, or `needs-attention` with every finding already answered with a reason (the owner's choice: a
-   disputed finding does not hold the PR back), checks green, and the PR head
+4. `approve`, or the owner's own decision to merge as is after 3 rounds (posted as `Owner decided: merge as is.`),
+   checks green, and the PR head
    (`gh pr view <n> --json headRefOid`) is still the reviewed sha (else review again): `gh pr ready <n>` and
-   PushNotification "PR #n ready to merge" with rounds, fixes and the findings left for the owner; end the loop.
+   PushNotification "PR #n ready to merge" with rounds and fixes; end the loop.
    No review request: PRs are opened from the owner's account and GitHub refuses one for the author.
 5. Findings (`<file>.json`): fix each real one with a test; a finding you disagree with, or cannot reproduce from
    the code (low confidence, marked as an inference), gets the reason instead. Never fix only to silence it. One PR
    comment answers every finding: line 1 `🤖 **Claude Code** (agent, posted from the owner's account):`, line 2
    `Answers to Codex review of <sha>:` (the Stop hook looks for it), then one line per finding. Run the
-   affected tests, then the checks the repository names for what changed; push. Next round right away.
-6. Round 3 still has a finding not answered, or a finding is a product decision: a signed PR comment with a line
-   `Loop stopped: <why>` and the open findings with both positions, notify the owner, end the loop.
+   affected tests, then the checks the repository names for what changed; push. Next round right away, also when every finding was answered and no code changed: an answer is not an
+   `approve`, and the PR stays a draft. Codex reads the PR description, not its comments: put the evidence for an
+   answer there too.
+6. No `approve` after round 3 (answered findings included), or a finding is a product decision: a signed PR comment
+   with a line `Loop stopped: <why>` and the open findings with both positions, notify the owner, end the loop. After
+   round 3 the owner decides: merge as is, or another 3 rounds ("one more round" means a new batch of up to 3, posted
+   as `Owner decided: another 3 rounds; round count restarts.`).
 
 The PR conflicts with its base: merge `origin/<base>` into the branch yourself and resolve the conflicts (if the
 app's `sync_with_base_branch` refuses, a plain `git merge` in the worktree at once; never send the owner to app
