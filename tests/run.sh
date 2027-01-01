@@ -85,11 +85,25 @@ comments "### Codex review (m, high) of $short
 **Verdict: needs-attention**. no" "x
 Answers to Codex review of $short:
 - reason"
-check "needs-attention answered passes" 0 "$(run_gate)"
+check "needs-attention answered without approve blocks" 2 "$(run_gate)"
+comments "### Codex review (m, high) of $short
+**Verdict: needs-attention**. no" "x
+Loop stopped: 3 rounds without approve"
+check "loop stopped passes" 0 "$(run_gate)"
+comments "### Codex review (m, high) of $short
+**Verdict: needs-attention**. no" "x
+Loop stopped: 3 rounds without approve" "x
+Owner decided: another 3 rounds; round count restarts."
+check "owner restart after the stop blocks" 2 "$(run_gate)"
+comments "### Codex review (m, high) of $short
+**Verdict: needs-attention**. no" "x
+Loop stopped: 3 rounds without approve" "x
+Owner decided: merge as is."
+check "owner merge as is after the stop passes" 0 "$(run_gate)"
 comments "x
-Answers to Codex review of $short:" "### Codex review (m, high) of $short
+Loop stopped: earlier round" "### Codex review (m, high) of $short
 **Verdict: needs-attention**. no"
-check "answer before the review does not count" 2 "$(run_gate)"
+check "escalation before the review does not count" 2 "$(run_gate)"
 mv docs doc && git add -A && git commit -qm doc && git push -q origin feature
 head=$(git rev-parse HEAD) short=$(git rev-parse --short HEAD)
 pr_open; comments
