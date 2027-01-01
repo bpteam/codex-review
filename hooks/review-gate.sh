@@ -79,10 +79,11 @@ gate_review() { # the Codex review loop ran on the PR head ($LOOP_DOC)
     fail review . "/loop /codex-review:pr-review-loop $num (or /loop /pr-review-loop $num without the plugin)" "$out"
   fi
   [[ "$verdict" == "**Verdict: approve**" ]] && { rm -f "$out"; return 0; }
+  # A restart by the owner after the stop cancels it: the next round is due.
   # needs-attention passes only when the loop stopped and told the owner; answers alone need the next round. Only comments posted
   # after this review count: an escalation of an earlier round says nothing about this one.
   if jq -s -r --argjson at "$at" '.[$at + 1:][] | .body' <<<"$comments" \
-      | grep -qE "^Loop stopped:"; then
+      | grep -E "^(Loop stopped:|Owner decided: .*round count restarts)" | tail -1 | grep -q "^Loop stopped:"; then
     rm -f "$out"; return 0
   fi
   echo "Codex review of $sha on PR #$num is needs-attention. Fix or answer every finding, then run the next round: only approve ends the loop, or 'Loop stopped:' to the owner after 3 rounds ($LOOP_DOC)." >"$out"

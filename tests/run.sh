@@ -90,6 +90,16 @@ comments "### Codex review (m, high) of $short
 **Verdict: needs-attention**. no" "x
 Loop stopped: 3 rounds without approve"
 check "loop stopped passes" 0 "$(run_gate)"
+comments "### Codex review (m, high) of $short
+**Verdict: needs-attention**. no" "x
+Loop stopped: 3 rounds without approve" "x
+Owner decided: another 3 rounds; round count restarts."
+check "owner restart after the stop blocks" 2 "$(run_gate)"
+comments "### Codex review (m, high) of $short
+**Verdict: needs-attention**. no" "x
+Loop stopped: 3 rounds without approve" "x
+Owner decided: merge as is."
+check "owner merge as is after the stop passes" 0 "$(run_gate)"
 comments "x
 Loop stopped: earlier round" "### Codex review (m, high) of $short
 **Verdict: needs-attention**. no"
